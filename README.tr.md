@@ -56,7 +56,7 @@ Her adım — tarama, OCR, geçmiş — cihazda çalışır. Hesap yok, yükleme
 
 Boş durum ve uygulamanın belge yüklü olmayan tek ekranı.
 
-- **Başlık** — logo, `HeraScan` ve çalışan sürüm (`v0.5.11`).
+- **Başlık** — logo, `HeraScan` ve çalışan sürüm (`v0.5.12`).
 - **Boş illüstrasyon** — *"No Documents Scanned Yet"*, altında ipucu: *"Take a photo or pick from gallery · Up to 50 pages"*.
 - **New Scan** — sağ alttaki mavi eylem düğmesi.
 
@@ -136,7 +136,7 @@ Paylaşmadan önce PDF'in okunabildiğini kontrol etmenin en hızlı yolu burada
 
 HeraScan APK olarak dağıtılır:
 
-1. `HeraScan-0.5.11.apk` dosyasını cihaza kopyala.
+1. `HeraScan-0.5.12.apk` dosyasını cihaza kopyala.
 2. İstenirse o kaynaktan kuruluma izin ver.
 3. Uygulamayı aç, ilk taramada kamera iznini ver.
 

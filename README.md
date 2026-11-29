@@ -56,7 +56,7 @@ Every step — scanning, OCR, history — runs on the device. There is no accoun
 
 The empty state, and the app's only screen with no document loaded.
 
-- **Header** — logo, `HeraScan`, and the running version (`v0.5.11`).
+- **Header** — logo, `HeraScan`, and the running version (`v0.5.12`).
 - **Empty illustration** — *"No Documents Scanned Yet"*, then the hint *"Take a photo or pick from gallery · Up to 50 pages"*.
 - **New Scan** — the blue action button, bottom right.
 
@@ -136,7 +136,7 @@ Opening a scan here is the fastest check that the PDF is readable before sharing
 
 HeraScan ships as an APK:
 
-1. Copy `HeraScan-0.5.11.apk` to the device.
+1. Copy `HeraScan-0.5.12.apk` to the device.
 2. Allow installation from that source when prompted.
 3. Open the app and grant camera access on the first scan.
 

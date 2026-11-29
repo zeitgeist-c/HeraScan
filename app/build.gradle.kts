@@ -27,8 +27,8 @@ android {
         applicationId = "com.seninadin.herascan"
         minSdk = 24
         targetSdk = 35
-        versionCode = 12
-        versionName = "0.5.11"
+        versionCode = 13
+        versionName = "0.5.12"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {

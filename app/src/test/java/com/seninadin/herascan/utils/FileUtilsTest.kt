@@ -25,6 +25,22 @@ class FileUtilsTest {
     }
 
     @Test
+    fun `blank extension returns a plain file stem`() {
+        assertEquals("Fatura", "Fatura.".toSafeFileName(""))
+    }
+
+    @Test
+    fun `long names retain complete Unicode code points and the extension`() {
+        val glyph = "📄"
+        assertEquals(glyph.repeat(50) + ".pdf", glyph.repeat(100).toSafeFileName(".pdf"))
+    }
+
+    @Test
+    fun `hidden prefixes and control characters are removed from export names`() {
+        assertEquals("Taranan_dosya.pdf", "..Taranan\tdosya.PDF ".toSafeFileName(".pdf"))
+    }
+
+    @Test
     fun `unique file name keeps extension and adds suffix`() {
         assertEquals("Fatura_abc123.pdf", uniqueFileName("Fatura.pdf", "abc123"))
     }

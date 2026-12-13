@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
@@ -19,12 +20,15 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.paging.compose.LazyPagingItems
+import androidx.paging.compose.itemKey
+import androidx.paging.LoadState
 import coil.compose.AsyncImage
 import com.seninadin.herascan.R
 import com.seninadin.herascan.db.ScanHistory
@@ -38,29 +42,33 @@ import com.seninadin.herascan.utils.DateFormats
 @Composable
 fun HistorySection(
     pagingItems: LazyPagingItems<ScanHistory>,
+    listState: LazyListState,
     onScanClick: (ScanHistory) -> Unit,
     onDelete: (ScanHistory) -> Unit,
     onRename: (ScanHistory, String) -> Unit
 ) {
     var scanToDelete by remember { mutableStateOf<ScanHistory?>(null) }
     var scanToRename by remember { mutableStateOf<ScanHistory?>(null) }
+    val locale = LocalConfiguration.current.locales[0]
 
     SectionLabel(stringResource(R.string.history_scans))
 
     LazyRow(
+        state = listState,
         horizontalArrangement = Arrangement.spacedBy(10.dp),
         contentPadding = PaddingValues(horizontal = 2.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         items(
             count = pagingItems.itemCount,
-            key = { index -> pagingItems[index]?.id ?: index }
+            key = pagingItems.itemKey { it.id }
         ) { index ->
             pagingItems[index]?.let { scan ->
                 HistoryCard(
                     scan = scan,
-                    dateText = runCatching { DateFormats.formatHistoryDate(scan.dateMillis) }
-                        .getOrDefault(stringResource(R.string.date_unknown)),
+                    dateText = remember(scan.dateMillis, locale) {
+                        DateFormats.formatHistoryDate(scan.dateMillis, locale)
+                    },
                     onClick = { onScanClick(scan) },
                     onLongClick = { scanToDelete = scan },
                     onDeleteClick = { scanToDelete = scan },
@@ -70,22 +78,38 @@ fun HistorySection(
         }
     }
 
-    if (scanToDelete != null) {
+    val loadState = pagingItems.loadState
+    if (loadState.refresh is LoadState.Error || loadState.append is LoadState.Error) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = stringResource(R.string.operation_failed),
+                modifier = Modifier.weight(1f),
+                color = MaterialTheme.colorScheme.error
+            )
+            TextButton(onClick = pagingItems::retry) {
+                Text(stringResource(R.string.retry))
+            }
+        }
+    } else if (loadState.refresh is LoadState.Loading || loadState.append is LoadState.Loading) {
+        LinearProgressIndicator(modifier = Modifier.fillMaxWidth().padding(top = 8.dp))
+    }
+
+    scanToDelete?.let { scan ->
         DeleteConfirmDialog(
-            title = scanToDelete?.title ?: "",
+            title = scan.title,
             onConfirm = {
-                onDelete(scanToDelete!!)
+                onDelete(scan)
                 scanToDelete = null
             },
             onDismiss = { scanToDelete = null }
         )
     }
 
-    if (scanToRename != null) {
+    scanToRename?.let { scan ->
         RenameHistoryDialog(
-            currentTitle = scanToRename?.title ?: "",
+            currentTitle = scan.title,
             onConfirm = { title ->
-                onRename(scanToRename!!, title)
+                onRename(scan, title)
                 scanToRename = null
             },
             onDismiss = { scanToRename = null }
@@ -115,7 +139,7 @@ private fun RenameHistoryDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = { onConfirm(title) }) {
+            TextButton(onClick = { onConfirm(title) }, enabled = title.isNotBlank()) {
                 Text(text = stringResource(R.string.save))
             }
         },

@@ -4,14 +4,16 @@ package com.seninadin.herascan.ui.components
 import android.graphics.Bitmap
 import android.graphics.pdf.PdfRenderer
 import android.net.Uri
-import android.os.ParcelFileDescriptor
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.gestures.detectTapGestures
-import androidx.compose.foundation.gestures.detectTransformGestures
+import androidx.compose.foundation.gestures.rememberTransformableState
+import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -24,64 +26,96 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.IntSize
 import com.seninadin.herascan.R
+import com.seninadin.herascan.utils.Logger
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.awaitCancellation
 import kotlinx.coroutines.withContext
+import kotlin.math.min
+import kotlin.math.roundToInt
 
 private const val MAX_PDF_DIMENSION = 2048
-private const val TARGET_WIDTH_DP = 400
 
-/**
- * Open PDF session (fd + renderer). Never on the main thread:
- * `openFileDescriptor` does disk I/O, `PdfRenderer` setup parses the file;
- * caused dropped frames/ANR on large PDFs. Owned by PdfViewerScreen.
- */
-private class PdfSession(val fd: ParcelFileDescriptor, val renderer: PdfRenderer)
+private class PdfSession(private val renderer: PdfRenderer) : AutoCloseable {
+    val pageCount = renderer.pageCount
+    private var closed = false
+
+    @Synchronized
+    fun render(index: Int): Bitmap {
+        check(!closed)
+        return renderer.openPage(index).use { page ->
+            val factor = min(2f, MAX_PDF_DIMENSION.toFloat() / maxOf(page.width, page.height))
+            val bitmap = Bitmap.createBitmap(
+                (page.width * factor).roundToInt().coerceAtLeast(1),
+                (page.height * factor).roundToInt().coerceAtLeast(1),
+                Bitmap.Config.ARGB_8888
+            )
+            try {
+                bitmap.eraseColor(android.graphics.Color.WHITE)
+                page.render(bitmap, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
+                bitmap
+            } catch (e: Exception) {
+                bitmap.recycle()
+                throw e
+            }
+        }
+    }
+
+    @Synchronized
+    override fun close() {
+        closed = true
+        renderer.close()
+    }
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun PdfViewerScreen(
     pdfUri: Uri?,
+    startPage: Int = 0,
     onClose: () -> Unit
 ) {
     if (pdfUri == null) return
 
     val context = LocalContext.current
-    var pageCount by remember { mutableIntStateOf(0) }
-    var isLoading by remember { mutableStateOf(true) }
-    var error by remember { mutableStateOf<String?>(null) }
+    var loadError by remember(pdfUri) { mutableStateOf(false) }
     var session by remember(pdfUri) { mutableStateOf<PdfSession?>(null) }
+    val pageCount = session?.pageCount ?: 0
 
     LaunchedEffect(pdfUri) {
-        isLoading = true
-        error = null
-        val loaded = withContext(Dispatchers.IO) {
-            runCatching {
+        var opened: PdfSession? = null
+        try {
+            withContext(Dispatchers.IO) {
                 val fd = context.contentResolver.openFileDescriptor(pdfUri, "r")
-                    ?: return@runCatching null
-                try {
-                    PdfSession(fd, PdfRenderer(fd))
+                    ?: throw java.io.IOException("PDF descriptor unavailable")
+                val renderer = try {
+                    PdfRenderer(fd)
                 } catch (e: Exception) {
                     runCatching { fd.close() }
                     throw e
                 }
-            }.getOrNull()
-        }
-        session = loaded
-        pageCount = loaded?.renderer?.pageCount ?: 0
-        if (loaded == null) error = context.getString(R.string.pdf_open_error)
-        isLoading = false
-    }
-
-    DisposableEffect(session) {
-        onDispose {
-            session?.let { open ->
-                runCatching { open.renderer.close() }
-                runCatching { open.fd.close() }
+                opened = PdfSession(renderer)
+                check(opened.pageCount > 0)
+            }
+            session = opened
+            awaitCancellation()
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Logger.e("PdfViewer", "Unable to open PDF", e)
+            loadError = true
+        } finally {
+            withContext(NonCancellable + Dispatchers.IO) {
+                runCatching { opened?.close() }.onFailure {
+                    Logger.e("PdfViewer", "Unable to close PDF", it)
+                }
             }
         }
     }
@@ -103,7 +137,7 @@ fun PdfViewerScreen(
                 .padding(padding)
         ) {
             when {
-                isLoading -> {
+                session == null && !loadError -> {
                     Column(
                         modifier = Modifier.align(Alignment.Center),
                         horizontalAlignment = Alignment.CenterHorizontally,
@@ -121,7 +155,7 @@ fun PdfViewerScreen(
                     }
                 }
 
-                error != null -> {
+                loadError -> {
                     Column(
                         modifier = Modifier
                             .align(Alignment.Center)
@@ -134,7 +168,7 @@ fun PdfViewerScreen(
                             color = MaterialTheme.colorScheme.errorContainer
                         ) {
                             Text(
-                                text = error ?: stringResource(R.string.error_occurred, ""),
+                                text = stringResource(R.string.pdf_open_error),
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
                                 modifier = Modifier.padding(16.dp)
@@ -151,6 +185,7 @@ fun PdfViewerScreen(
 
                 else -> {
                     LazyColumn(
+                        state = rememberLazyListState(startPage.coerceIn(0, pageCount - 1)),
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
@@ -159,8 +194,9 @@ fun PdfViewerScreen(
                             items = List(pageCount) { it },
                             key = { index, _ -> index }
                         ) { index, _ ->
+                            val opened = session ?: return@itemsIndexed
                             PdfPageCard(
-                                renderer = session?.renderer,
+                                session = opened,
                                 pageIndex = index,
                                 totalPages = pageCount,
                                 contentDescription = stringResource(R.string.page_number, index + 1)
@@ -221,53 +257,39 @@ private fun PdfViewerTopBar(
     )
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 private fun PdfPageCard(
-    renderer: PdfRenderer?,
+    session: PdfSession,
     pageIndex: Int,
     totalPages: Int,
     contentDescription: String
 ) {
-    var bitmap by remember { mutableStateOf<Bitmap?>(null) }
-    var loadError by remember { mutableStateOf(false) }
+    var bitmap by remember(session, pageIndex) { mutableStateOf<Bitmap?>(null) }
+    var loadError by remember(session, pageIndex) { mutableStateOf(false) }
 
-    LaunchedEffect(pageIndex) {
-        if (renderer != null) {
-            withContext(Dispatchers.IO) {
-                try {
-                    synchronized(renderer) {
-                        val page = renderer.openPage(pageIndex)
-                        try {
-                            val scale = (TARGET_WIDTH_DP.dp.value * 3f / page.width).coerceIn(0.5f, 2f)
-                            val targetWidth = (page.width * scale).toInt().coerceAtMost(MAX_PDF_DIMENSION)
-                            val targetHeight = (page.height * scale).toInt().coerceAtMost(MAX_PDF_DIMENSION)
-                            val bmp = Bitmap.createBitmap(
-                                targetWidth.coerceAtLeast(1),
-                                targetHeight.coerceAtLeast(1),
-                                Bitmap.Config.ARGB_8888
-                            )
-                            page.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_DISPLAY)
-                            bitmap = bmp
-                        } finally {
-                            page.close()
-                        }
-                    }
-                } catch (e: Exception) {
-                    loadError = true
-                }
-            }
-        }
-    }
-
-    DisposableEffect(pageIndex) {
-        onDispose {
-            // The Compose draw pipeline may reuse the bitmap next frame; recycle() risks a crash.
-            bitmap = null
+    LaunchedEffect(session, pageIndex) {
+        try {
+            bitmap = withContext(Dispatchers.IO) { session.render(pageIndex) }
+        } catch (e: Exception) {
+            if (e is CancellationException) throw e
+            Logger.e("PdfViewer", "Unable to render page $pageIndex", e)
+            loadError = true
         }
     }
 
     var scale by remember { mutableFloatStateOf(1f) }
     var offset by remember { mutableStateOf(Offset.Zero) }
+    var imageSize by remember { mutableStateOf(IntSize.Zero) }
+    val transform = rememberTransformableState { zoom, pan, _ ->
+        scale = (scale * zoom).coerceIn(1f, 5f)
+        val maxX = imageSize.width * (scale - 1) / 2
+        val maxY = imageSize.height * (scale - 1) / 2
+        offset = Offset(
+            x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+            y = (offset.y + pan.y).coerceIn(-maxY, maxY)
+        )
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -303,7 +325,7 @@ private fun PdfPageCard(
 
         val currentBitmap = bitmap
         if (currentBitmap != null && !loadError) {
-            var gestureModifier = Modifier.pointerInput(Unit) {
+            val doubleTap = Modifier.pointerInput(session, pageIndex) {
                 detectTapGestures(
                     onDoubleTap = {
                         if (scale > 1f) {
@@ -315,29 +337,12 @@ private fun PdfPageCard(
                     }
                 )
             }
-            if (scale > 1f) {
-                gestureModifier = gestureModifier.then(
-                    Modifier.pointerInput(scale) {
-                        detectTransformGestures { _, pan, zoom, _ ->
-                            scale = (scale * zoom).coerceIn(1f, 5f)
-                            if (scale > 1f) {
-                                val maxPan = 300f * (scale - 1)
-                                offset = Offset(
-                                    x = (offset.x + pan.x).coerceIn(-maxPan, maxPan),
-                                    y = (offset.y + pan.y).coerceIn(-maxPan, maxPan)
-                                )
-                            } else {
-                                offset = Offset.Zero
-                            }
-                        }
-                    }
-                )
-            }
             Card(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(12.dp))
-                    .then(gestureModifier),
+                    .transformable(transform, canPan = { scale > 1f }, lockRotationOnZoomPan = true)
+                    .then(doubleTap),
                 shape = RoundedCornerShape(12.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
@@ -347,6 +352,7 @@ private fun PdfPageCard(
                     contentDescription = contentDescription,
                     modifier = Modifier
                         .fillMaxWidth()
+                        .onSizeChanged { imageSize = it }
                         .graphicsLayer(
                             scaleX = scale,
                             scaleY = scale,
@@ -374,6 +380,11 @@ private fun PdfPageCard(
                     )
                 }
             }
+        } else {
+            Box(
+                modifier = Modifier.fillMaxWidth().aspectRatio(0.75f),
+                contentAlignment = Alignment.Center
+            ) { CircularProgressIndicator() }
         }
 
         if (scale > 1f) {

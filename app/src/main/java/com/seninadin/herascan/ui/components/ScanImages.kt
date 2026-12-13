@@ -8,6 +8,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.platform.LocalContext
 import coil.request.ImageRequest
 import com.seninadin.herascan.R
+import com.seninadin.herascan.utils.Logger
 
 /**
  * Coil image requests from one place (DUP-04): crossfade + fixed size.
@@ -16,7 +17,7 @@ import com.seninadin.herascan.R
 @Composable
 fun rememberScanImageRequest(data: Any?, width: Int, height: Int): ImageRequest {
     val context = LocalContext.current
-    return remember(data, width, height) {
+    return remember(context, data, width, height) {
         ImageRequest.Builder(context)
             .data(data)
             .crossfade(true)
@@ -30,9 +31,9 @@ fun rememberScanImageRequest(data: Any?, width: Int, height: Int): ImageRequest 
  * shows a fixed user message on failure (no internals leak).
  */
 fun Context.launchShareResult(result: Result<Intent>) {
-    if (result.isSuccess) {
-        result.getOrNull()?.let { startActivity(it) }
-    } else {
+    val share = result.mapCatching { startActivity(it) }
+    share.exceptionOrNull()?.let { error ->
+        Logger.e("HeraScanShare", "Unable to open share chooser", error)
         Toast.makeText(
             this,
             getString(R.string.share_error, getString(R.string.operation_failed)),

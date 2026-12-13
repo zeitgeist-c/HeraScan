@@ -1,3 +1,4 @@
+import org.jetbrains.kotlin.gradle.dsl.JvmTarget
 import java.util.Properties
 
 plugins {
@@ -7,12 +8,20 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
-// Play yayın imzası: keystore.properties varsa release imza kullanılır,
-// yoksa release derlemesi debug imzasıyla yapılır (Play'e yüklenemez, yalnız deneme).
+// CI uses signing environment variables. Local builds can use keystore.properties.
 val keystorePropsFile = rootProject.file("keystore.properties")
 val keystoreProps = Properties()
 if (keystorePropsFile.exists()) {
     keystorePropsFile.inputStream().use { keystoreProps.load(it) }
+}
+val ciKeystore = providers.environmentVariable("HERASCAN_RELEASE_KEYSTORE").orNull
+val hasReleaseSigning = ciKeystore != null || keystorePropsFile.exists()
+fun signingValue(property: String, variable: String): String {
+    val value = if (ciKeystore != null) providers.environmentVariable(variable).orNull
+    else keystoreProps.getProperty(property)
+    return requireNotNull(value?.takeIf { it.isNotEmpty() }) {
+        "Missing release signing value: ${if (ciKeystore != null) variable else property}"
+    }
 }
 
 ksp {
@@ -27,8 +36,8 @@ android {
         applicationId = "com.seninadin.herascan"
         minSdk = 24
         targetSdk = 35
-        versionCode = 13
-        versionName = "0.5.12"
+        versionCode = 14
+        versionName = "0.6.0"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -37,12 +46,12 @@ android {
     }
 
     signingConfigs {
-        if (keystorePropsFile.exists()) {
+        if (hasReleaseSigning) {
             create("release") {
-                storeFile = file(keystoreProps.getProperty("storeFile"))
-                storePassword = keystoreProps.getProperty("storePassword")
-                keyAlias = keystoreProps.getProperty("keyAlias")
-                keyPassword = keystoreProps.getProperty("keyPassword")
+                storeFile = file(ciKeystore ?: requireNotNull(keystoreProps.getProperty("storeFile")))
+                storePassword = signingValue("storePassword", "HERASCAN_STORE_PASSWORD")
+                keyAlias = signingValue("keyAlias", "HERASCAN_KEY_ALIAS")
+                keyPassword = signingValue("keyPassword", "HERASCAN_KEY_PASSWORD")
             }
         }
     }
@@ -54,19 +63,16 @@ android {
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
             )
-            if (keystorePropsFile.exists()) {
+            if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             } else {
-                println("UYARI: keystore.properties yok, release derlemesi debug imzasıyla yapildi.")
+                logger.warn("No keystore.properties found. Release APKs will be unsigned.")
             }
         }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
-    }
-    kotlinOptions {
-        jvmTarget = "17"
     }
     buildFeatures {
         compose = true
@@ -76,6 +82,12 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
         }
+    }
+}
+
+kotlin {
+    compilerOptions {
+        jvmTarget.set(JvmTarget.JVM_17)
     }
 }
 
@@ -102,6 +114,8 @@ dependencies {
     // Text Recognition
     implementation("com.google.mlkit:text-recognition:16.0.1")
 
+    implementation("com.tom-roush:pdfbox-android:2.0.27.0")
+
     // Coil for Image Loading
     implementation("io.coil-kt:coil-compose:2.7.0")
 
@@ -114,7 +128,7 @@ dependencies {
     debugImplementation("androidx.compose.ui:ui-test-manifest")
 
     // Room Database
-    val room_version = "2.6.1"
+    val room_version = "2.8.5"
     implementation("androidx.room:room-runtime:$room_version")
     implementation("androidx.room:room-ktx:$room_version")
     implementation("androidx.room:room-paging:$room_version")

@@ -4,7 +4,6 @@
          "You need to use a Theme.AppCompat theme" ile çöker. Compose tüm
          görünümü çizdiği için ActionBar/title kapatılır. -->
     <style name="Theme.HeraScan" parent="Theme.AppCompat.Light.NoActionBar">
-        <item name="android:statusBarColor">#FF6200EE</item>
         <item name="windowActionBar">false</item>
         <item name="windowNoTitle">true</item>
     </style>

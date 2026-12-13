@@ -37,13 +37,16 @@ Her adım — tarama, OCR, geçmiş — cihazda çalışır. Hesap yok, yükleme
 |---|---|
 | **Belge tarayıcı** | ML Kit Document Scanner, FULL modu, galeriden içe aktarma, tarama başına 50 sayfa sınırı |
 | **Çıktılar** | sayfa başına JPEG ve birleşik PDF |
-| **Çevrimdışı OCR** | cihaz üzerinde ML Kit Text Recognition (Latin), sonuç alt sayfada |
+| **Çevrimdışı OCR** | cihaz üzerinde Latin metin tanıma, sayfa bazında sonuçlar geçmişe kaydedilir |
 | **PDF görüntüleyici** | taranan PDF içinde uygulama içi sayfalama |
 | **Kaydet ve paylaş** | PDF ve OCR metni `Documents/HeraScan` altına, FileProvider ile paylaşım |
-| **Geçmiş** | Room veritabanı + Paging 3, sayfa boyu 20; aç, yeniden adlandır, sil |
-| **Akıllı adlandırma** | varsayılan ad tarih önekli, Türkçe biçimde |
-| **Önbellek temizliği** | 24 saatten eski tarama önbelleği kendiliğinden silinir |
-| **Türkçe arayüz** | `tr-TR` metinler ve tarih biçimi |
+| **Geçmiş** | başlık ve metni ara, eşleşen PDF sayfasını aç, yeniden adlandır veya sil |
+| **PDF içe aktarma** | Android dosya seçicisinden veya başka bir uygulamadan PDF aç |
+| **Aranabilir PDF** | seçilebilir metin ekle, istersen özgün dosyayı koruyarak çıktı boyutunu küçült |
+| **Yerel yedek** | şifresiz ZIP oluştur, geri yüklemeden önce eklenecek kayıtları gör |
+| **Akıllı adlandırma** | varsayılan ad, seçili dilde tarih ve saat içerir |
+| **Önbellek temizliği** | 24 saatten eski geçici paylaşım dosyaları açılışta silinir |
+| **Diller** | 13 arayüz dili, ilk açılışta varsayılan İngilizce |
 | **Material 3** | Compose, küçük resimler için Coil, sabit görünüm için dinamik renk kapalı |
 
 ---
@@ -56,7 +59,7 @@ Her adım — tarama, OCR, geçmiş — cihazda çalışır. Hesap yok, yükleme
 
 Boş durum ve uygulamanın belge yüklü olmayan tek ekranı.
 
-- **Başlık** — logo, `HeraScan` ve çalışan sürüm (`v0.5.12`).
+- **Başlık** — logo, `HeraScan` ve çalışan sürüm (`v0.6.0`).
 - **Boş illüstrasyon** — *"No Documents Scanned Yet"*, altında ipucu: *"Take a photo or pick from gallery · Up to 50 pages"*.
 - **New Scan** — sağ alttaki mavi eylem düğmesi.
 
@@ -101,7 +104,7 @@ Taramayı kapatan adlandırma diyaloğu.
 
 - **Başlık** — *Name Your Document*.
 - **İpucu** — *"Give it a meaningful name to find it easily later"*.
-- **Varsayılan** — tarih önekli, Türkçe biçimde bir ad (`Document 27 October 2026 03:06`), seçili gelir; yazmaya başlayınca değişir.
+- **Varsayılan** — seçili dilde tarama tarihi ve saatini içeren ad (`Belge 27 Ekim 2026 03:06`).
 - **Cancel** / **Save**.
 
 Ad hem PDF dosya adı hem geçmiş kaydı olur; bu yüzden varsayılan rastgele bir kimlik değil, okunabilir bir addır.
@@ -136,19 +139,19 @@ Paylaşmadan önce PDF'in okunabildiğini kontrol etmenin en hızlı yolu burada
 
 HeraScan APK olarak dağıtılır:
 
-1. `HeraScan-0.5.12.apk` dosyasını cihaza kopyala.
+1. `HeraScan-0.6.0.apk` dosyasını cihaza kopyala.
 2. İstenirse o kaynaktan kuruluma izin ver.
-3. Uygulamayı aç, ilk taramada kamera iznini ver.
+3. Uygulamayı aç ve Google Play Hizmetleri tarayıcısıyla bir tarama başlat.
 
-Android 8.0 (API 26) veya üzeri; Android SDK 34 ve Android 15 üzerinde derlenip test edildi.
+Android 7.0 (API 24) veya üzeri, tarama için Google Play Hizmetleri gerekir.
 
 ## İzinler
 
 | İzin | Neden |
 |---|---|
 | **Kamera** | ML Kit tarayıcı arayüzü üzerinden sayfa yakalama |
-| **Depolama / MediaStore** | PDF ve OCR metnini `Documents/HeraScan` altına yazma |
-| **İnternet** | yalnız ML Kit modelinin bir kerelik indirilmesi; sonrasında tarama ve OCR çevrimdışı |
+| **Depolama** | Android 7–9, `Documents/HeraScan` altına dosya yazmak için izin ister |
+| **İlk kurulum** | Google Play Hizmetleri tarayıcı modülünü indirmek için ağ bağlantısı isteyebilir |
 
 Hesap yok, analitik yok, çökme raporu yok.
 
@@ -156,16 +159,16 @@ Hesap yok, analitik yok, çökme raporu yok.
 
 | Ürün | Konum |
 |---|---|
-| PDF | `Documents/HeraScan` (MediaStore üzerinden) |
+| Dışa aktarılan PDF | `Documents/HeraScan` |
 | OCR metni | `Documents/HeraScan` |
-| Geçmiş ve küçük resimler | uygulama içi Room veritabanı |
-| Tarama önbelleği | uygulama önbelleği, 24 saat sonra temizlenir |
+| Geçmiş | uygulama içi Room veritabanı, PDF ve sayfa görselleri için uygulamaya özel depolama |
+| Geçici paylaşım kopyaları | uygulama önbelleği, 24 saati geçince açılışta temizlenir |
 
 Geçmiş kaydını silmek uygulamanın kaydını kaldırır; Documents'a yazılmış dosyalar yerinde kalır.
 
 ## Kaynaktan derleme
 
-Gereksinimler: JDK 17, Android SDK 34, depodaki Gradle wrapper.
+Gereksinimler arasında JDK 17, Android SDK 35 ve depodaki Gradle wrapper bulunur. `local.properties` dosyasındaki `sdk.dir` değerini kendi Android SDK yoluna göre ayarla.
 
 ```powershell
 ./gradlew test lint assembleDebug
@@ -177,14 +180,14 @@ Sürüm APK'sı:
 ./gradlew assembleRelease
 ```
 
-İmza yapılandırması `keystore.properties` dosyasından okunur; bu dosya git tarafından yok sayılır ve asla commitlenmez. Dosya yoksa sürüm derlemesi imzasız APK üretir.
+Yerel sürüm imzası `keystore.properties` dosyasından okunur. İmza yapılandırması bulunmadığında yerel sürüm APK’sı imzasız üretilir. GitHub yayın iş akışı `HERASCAN_KEYSTORE_BASE64`, `HERASCAN_STORE_PASSWORD`, `HERASCAN_KEY_ALIAS` ve `HERASCAN_KEY_PASSWORD` depo sırlarını kullanır. Mevcut kurulumlarla aynı yayın anahtarını kullanın.
 
 ## Bilinen sınırlar
 
 - **Paket kimliği `com.seninadin.herascan`.** Cihazdaki uygulama kimliğidir: değiştirmek her kurulu sürümü ayrı bir uygulama yapar ve güncellemeleri keser. Kaynak depo adıyla ilgisi yoktur.
 - **OCR yalnız Latin alfabesi.** Başka yazı sistemleri farklı bir ML Kit tanıyıcısı ister.
 - **Uygulama içi kamera yok.** Tarama Google'ın ML Kit tarayıcı arayüzünden geçer; Google Play hizmetleri olmayan cihaz tarayamaz.
-- **Bulut yedeği yok.** Geçmiş uygulama depolamasında yaşar; kaldırma siler.
+- **Yerel yedek elle oluşturulur.** Cihaz değiştirmeden veya uygulamayı kaldırmadan önce yedek oluşturup doğrula. Arşiv belge ve okunan metin içerdiği için güvenilir bir konum seç.
 - **Toplu dışa aktarma yok.** Belgeler tek tek paylaşılır.
 
 ## Lisans

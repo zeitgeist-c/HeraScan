@@ -3,14 +3,18 @@ package com.seninadin.herascan
 
 import android.app.Activity
 import android.content.Context
+import android.content.Intent
+import android.net.Uri
 import android.os.Bundle
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -18,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -27,6 +32,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.paging.compose.collectAsLazyPagingItems
+import androidx.paging.LoadState
 import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
@@ -37,16 +43,16 @@ import com.seninadin.herascan.ui.theme.HeraScanTheme
 import com.seninadin.herascan.utils.AppLanguage
 import com.seninadin.herascan.utils.DateFormats
 import com.seninadin.herascan.utils.cleanupTempFiles
-import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import java.util.Date
 
 class MainActivity : AppCompatActivity() {
+    private var incomingPdf by mutableStateOf<Uri?>(null)
+
     override fun attachBaseContext(newBase: Context?) {
-        // API<=32: delegate locale'i activity context'i kurulmadan once
-        // gormeli; onCreate'teki cagri bu surumlerde gec kalir.
+        // Set the startup locale before AppCompat wraps the Activity context.
         if (newBase != null) {
             AppLanguage.applyStoredOrDefault(newBase)
         }
@@ -54,23 +60,39 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
-        // No saved language means English: the system language must not override the default.
-        // On API<=32 AppCompatDelegate applies the locale only through AppCompatActivity
-        // set up early in attachBaseContext.
-        AppLanguage.applyStoredOrDefault(this)
         super.onCreate(savedInstanceState)
+        if (savedInstanceState == null) incomingPdf = pdfFromIntent(intent)
+        enableEdgeToEdge()
         setContent {
             // dynamicColor = false → Marka renkleri korunur
             HeraScanTheme(dynamicColor = false) {
-                HeraScanApp()
+                HeraScanApp(incomingPdf) { incomingPdf = null }
             }
         }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        incomingPdf = pdfFromIntent(intent)
+    }
+
+    private fun pdfFromIntent(intent: Intent): Uri? {
+        if (intent.type != "application/pdf") return null
+        @Suppress("DEPRECATION")
+        val uri = when (intent.action) {
+            Intent.ACTION_VIEW -> intent.data
+            Intent.ACTION_SEND -> runCatching {
+                intent.getParcelableExtra<android.os.Parcelable>(Intent.EXTRA_STREAM) as? Uri
+            }.getOrNull()
+            else -> null
+        }
+        return uri?.takeIf { it.scheme == "content" }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun HeraScanApp() {
+fun HeraScanApp(incomingPdf: Uri? = null, onPdfConsumed: () -> Unit = {}) {
     val context = LocalContext.current
     val activity = remember { context as? Activity }
 
@@ -87,23 +109,39 @@ fun HeraScanApp() {
     )
 
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val searchQuery by viewModel.searchQuery.collectAsStateWithLifecycle()
+    val work by viewModel.documentWork.collectAsStateWithLifecycle()
+    val restorePreview by viewModel.restorePreview.collectAsStateWithLifecycle()
+    val exportPreview by viewModel.exportPreview.collectAsStateWithLifecycle()
     val pagingItems = viewModel.pagedScans.collectAsLazyPagingItems()
+    val searchItems = viewModel.searchResults.collectAsLazyPagingItems()
+
+    var toolsOpen by remember { mutableStateOf(false) }
+    var backupDisclosure by rememberSaveable { mutableStateOf(false) }
+    var pdfOptions by rememberSaveable { mutableStateOf(false) }
+    var showingExport by rememberSaveable { mutableStateOf(false) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope      = rememberCoroutineScope()
+    val mainScrollState = rememberScrollState()
+    val historyListState = rememberLazyListState()
 
     // Language: persisted preference + first-launch step (English when unset).
     var langMenuOpen by remember { mutableStateOf(false) }
     var showLangOnboarding by remember { mutableStateOf(AppLanguage.savedTag(context) == null) }
-    var pendingLang by remember { mutableStateOf(AppLanguage.DEFAULT) }
     val activeLang = AppLanguage.currentTag(context)
+    var pendingLang by rememberSaveable { mutableStateOf(activeLang) }
 
     // Toast events
     LaunchedEffect(viewModel.uiEvents) {
         viewModel.uiEvents.collect { event ->
             when (event) {
-                is ScanUiEvent.ShowToast    -> Toast.makeText(context, event.message, Toast.LENGTH_SHORT).show()
-                is ScanUiEvent.ShowToastRes -> Toast.makeText(context, context.getString(event.resId), Toast.LENGTH_SHORT).show()
+                is ScanUiEvent.ShowToastRes -> {
+                    val message = event.count?.let { context.getString(event.resId, it) }
+                        ?: context.getString(event.resId)
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+                is ScanUiEvent.Share -> context.launchShareResult(Result.success(event.intent))
             }
         }
     }
@@ -123,41 +161,83 @@ fun HeraScanApp() {
     val scanner   = remember { GmsDocumentScanning.getClient(scannerOptions) }
 
     val cancelMsg           = stringResource(R.string.scan_cancelled)
+    val failMsg = stringResource(R.string.scanner_start_failed)
+    var scannerOpen by rememberSaveable { mutableStateOf(false) }
+    var isLaunching by remember { mutableStateOf(false) }
     val defaultFileNamePrefix = stringResource(R.string.default_doc_name)
+    val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let { viewModel.importPdf(it, defaultFileNamePrefix) }
+    }
+    val restorePicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        uri?.let(viewModel::inspectBackup)
+    }
+    val backupPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/zip")) { uri ->
+        uri?.let(viewModel::createBackup)
+    }
+    val exportPicker = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("application/pdf")) { uri ->
+        uri?.let(viewModel::savePdfExport)
+    }
+
+    LaunchedEffect(incomingPdf, work.running, uiState.isSaving) {
+        if (incomingPdf != null && !work.running && !uiState.isSaving) {
+            onPdfConsumed()
+            viewModel.importPdf(incomingPdf, defaultFileNamePrefix)
+        }
+    }
 
     val scanLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        scannerOpen = false
         if (result.resultCode == Activity.RESULT_OK) {
             val scanningResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
-            scanningResult?.let { scanResult ->
-                val images = scanResult.pages?.map { it.imageUri } ?: emptyList()
-                val pdf    = scanResult.pdf?.uri
-                val name   = defaultFileNamePrefix + " " + DateFormats.formatScanTimestamp(Date())
+            val images = scanningResult?.pages?.map { it.imageUri }.orEmpty()
+            val pdf = scanningResult?.pdf?.uri
+            if (images.isEmpty() && pdf == null) {
+                Toast.makeText(context, failMsg, Toast.LENGTH_LONG).show()
+            } else {
+                val name = defaultFileNamePrefix + " " + DateFormats.formatScanTimestamp(
+                    Date(), context.resources.configuration.locales[0]
+                )
                 viewModel.updateScanResults(images, pdf, name)
             }
         } else {
-            Toast.makeText(context, cancelMsg, Toast.LENGTH_SHORT).show()
+            val failed = result.resultCode != Activity.RESULT_CANCELED ||
+                result.data?.hasExtra(ActivityResultContracts.StartIntentSenderForResult.EXTRA_SEND_INTENT_EXCEPTION) == true
+            Toast.makeText(context, if (failed) failMsg else cancelMsg, Toast.LENGTH_SHORT).show()
         }
     }
 
-    val failMsg = stringResource(R.string.scanner_start_failed)
-    var isLaunching by remember { mutableStateOf(false) }
     fun startScan() {
-        if (activity == null || isLaunching) return
+        if (activity == null || isLaunching || scannerOpen || uiState.isSaving || work.running) return
         isLaunching = true
         scope.launch {
             try {
-                val intentSender = withContext(Dispatchers.IO) {
-                    scanner.getStartScanIntent(activity).await()
-                }
+                val intentSender = scanner.getStartScanIntent(activity).await()
+                scannerOpen = true
                 scanLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                scannerOpen = false
                 Toast.makeText(context, failMsg, Toast.LENGTH_LONG).show()
             } finally {
                 isLaunching = false
             }
         }
+    }
+
+    val renderedPreview = exportPreview
+    if (showingExport && renderedPreview != null && !work.running) {
+        PdfViewerScreen(pdfUri = renderedPreview.uri, onClose = { showingExport = false })
+        return
+    }
+    if (uiState.showPdfViewer && !work.running && !uiState.showRenameDialog && renderedPreview == null && restorePreview == null) {
+        PdfViewerScreen(
+            pdfUri = uiState.pdfUri,
+            startPage = uiState.viewerPage,
+            onClose = viewModel::dismissPdfViewer
+        )
+        return
     }
 
     Scaffold(
@@ -202,6 +282,25 @@ fun HeraScanApp() {
                     containerColor = MaterialTheme.colorScheme.surface,
                 ),
                 actions = {
+                    Box {
+                        IconButton(onClick = { toolsOpen = true }, enabled = !work.running && !uiState.isSaving) {
+                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.document_tools))
+                        }
+                        DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.pdf_import)) },
+                                onClick = { toolsOpen = false; importPicker.launch(arrayOf("application/pdf")) }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.backup_create)) },
+                                onClick = { toolsOpen = false; backupDisclosure = true }
+                            )
+                            DropdownMenuItem(
+                                text = { Text(stringResource(R.string.backup_restore)) },
+                                onClick = { toolsOpen = false; restorePicker.launch(arrayOf("*/*")) }
+                            )
+                        }
+                    }
                     IconButton(onClick = { langMenuOpen = true }) {
                         Icon(
                             imageVector = Icons.Default.Language,
@@ -257,20 +356,27 @@ fun HeraScanApp() {
                 .fillMaxSize()
                 .padding(paddingValues)
                 .padding(horizontal = 16.dp)
-                .verticalScroll(rememberScrollState()),
+                .verticalScroll(mainScrollState),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Spacer(Modifier.height(16.dp))
+            DocumentSearchField(searchQuery, viewModel::searchDocuments)
+            Spacer(Modifier.height(12.dp))
 
             // Main content
-            if (uiState.imageUris.isNotEmpty()) {
-                ActiveScanSection(uiState, viewModel, context, scope)
-            } else {
+            if (searchQuery.isNotBlank()) {
+                DocumentSearchResults(searchItems) { hit ->
+                    viewModel.searchDocuments("")
+                    viewModel.openScanFromHistory(hit.scan, hit.pageIndex ?: 0)
+                }
+            } else if (uiState.imageUris.isNotEmpty() || uiState.pdfUri != null || uiState.thumbnailUri != null) {
+                ActiveScanSection(uiState, viewModel, context, scope, onExport = { pdfOptions = true })
+            } else if (pagingItems.itemCount == 0 && pagingItems.loadState.refresh is LoadState.NotLoading) {
                 EmptyStateSection(onNewScan = { startScan() })
             }
 
             // History
-            if (pagingItems.itemCount > 0) {
+            if (searchQuery.isBlank() && (pagingItems.itemCount > 0 || pagingItems.loadState.refresh !is LoadState.NotLoading)) {
                 Spacer(Modifier.height(28.dp))
                 HorizontalDivider(
                     color = MaterialTheme.colorScheme.outlineVariant,
@@ -280,6 +386,7 @@ fun HeraScanApp() {
                 Spacer(Modifier.height(20.dp))
                 HistorySection(
                     pagingItems = pagingItems,
+                    listState = historyListState,
                     onScanClick = { viewModel.openScanFromHistory(it) },
                     onDelete = { viewModel.deleteScan(it) },
                     onRename = { scan, title -> viewModel.renameScan(scan, title) }
@@ -357,11 +464,29 @@ fun HeraScanApp() {
             RenameDocumentDialog(uiState, viewModel)
         }
 
-        // PDF viewer
-        if (uiState.showPdfViewer) {
-            PdfViewerScreen(
-                pdfUri  = uiState.pdfUri,
-                onClose = { viewModel.dismissPdfViewer() }
+        when {
+            work.running -> DocumentWorkDialog(work, viewModel::cancelDocumentWork)
+            restorePreview != null -> BackupRestoreDialog(
+                checkNotNull(restorePreview), viewModel::restoreBackup, viewModel::discardRestore
+            )
+            exportPreview != null -> PdfExportPreviewDialog(
+                checkNotNull(exportPreview),
+                onSave = { exportPreview?.fileName?.let(exportPicker::launch) },
+                onShare = viewModel::sharePdfExport,
+                onView = { showingExport = true },
+                onRetry = { viewModel.discardExport(); pdfOptions = true },
+                onDismiss = viewModel::discardExport
+            )
+            backupDisclosure -> BackupDisclosureDialog(
+                onChooseDestination = {
+                    backupDisclosure = false
+                    backupPicker.launch("HeraScan-backup-${DateFormats.formatFileTimestamp(Date())}.zip")
+                },
+                onDismiss = { backupDisclosure = false }
+            )
+            pdfOptions -> PdfOptionsDialog(
+                onPrepare = { options -> pdfOptions = false; viewModel.preparePdfExport(options) },
+                onDismiss = { pdfOptions = false }
             )
         }
     }

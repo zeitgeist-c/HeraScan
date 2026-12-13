@@ -1,7 +1,10 @@
 package com.seninadin.herascan
 
 import android.app.Application
+import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
+import android.provider.OpenableColumns
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -9,17 +12,36 @@ import androidx.lifecycle.viewModelScope
 import androidx.paging.PagingData
 import androidx.paging.cachedIn
 import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.Text
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.seninadin.herascan.data.ScanRepository
+import com.seninadin.herascan.data.DocumentBackup
+import com.seninadin.herascan.data.DocumentBackup.PreparedRestore
 import com.seninadin.herascan.db.ScanHistory
+import com.seninadin.herascan.db.ScanOcrPage
+import com.seninadin.herascan.db.ScanSearchResult
+import com.seninadin.herascan.pdf.PdfEngine
+import com.seninadin.herascan.pdf.PdfExportOptions
+import com.seninadin.herascan.pdf.PdfExportResult
+import com.seninadin.herascan.pdf.PdfTextLine
 import com.seninadin.herascan.utils.Logger
+import com.seninadin.herascan.utils.copyPdfToFile
+import com.seninadin.herascan.utils.cleanStaleDocumentWork
 import com.seninadin.herascan.utils.copyUriToPrivateStorage
+import com.seninadin.herascan.utils.createDocumentTempFile
+import com.seninadin.herascan.utils.createPdfCover
 import com.seninadin.herascan.utils.deletePrivateCopies
 import com.seninadin.herascan.utils.resolveDocumentName
+import com.seninadin.herascan.utils.shareFile
 import com.seninadin.herascan.utils.toSafeFileName
+import com.seninadin.herascan.utils.writeNewDocument
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -27,16 +49,25 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import org.json.JSONArray
+import org.json.JSONException
+import java.io.File
+import java.io.IOException
 import kotlin.coroutines.resume
 import kotlin.coroutines.resumeWithException
 
 data class ScanUiState(
     val imageUris: List<Uri> = emptyList(),
     val pdfUri: Uri? = null,
+    val thumbnailUri: Uri? = null,
+    val pageCount: Int? = null,
+    val source: String = ScanHistory.SOURCE_SCAN,
+    val viewerPage: Int = 0,
     val extractedText: String = "",
     val isOcrLoading: Boolean = false,
     val ocrProgress: Int = 0,
@@ -44,12 +75,29 @@ data class ScanUiState(
     val showBottomSheet: Boolean = false,
     val showRenameDialog: Boolean = false,
     val showPdfViewer: Boolean = false,
+    val isSaving: Boolean = false,
     val documentName: String = ""
 )
 
+data class DocumentWork(
+    val running: Boolean = false,
+    val current: Int = 0,
+    val total: Int = 0
+)
+
+data class RestorePreview(val total: Int, val added: Int, val duplicates: Int)
+
+data class ExportPreview(
+    val fileName: String,
+    val uri: Uri,
+    val bytes: Long,
+    val originalBytes: Long,
+    val result: PdfExportResult
+)
+
 sealed class ScanUiEvent {
-    data class ShowToast(val message: String) : ScanUiEvent()
-    data class ShowToastRes(val resId: Int) : ScanUiEvent()
+    data class ShowToastRes(val resId: Int, val count: Int? = null) : ScanUiEvent()
+    data class Share(val intent: Intent) : ScanUiEvent()
 }
 
 private const val TAG = "MainViewModel"
@@ -62,12 +110,23 @@ class MainViewModel(
     private val repository: ScanRepository
 ) : AndroidViewModel(application) {
 
-    private val textRecognizer by lazy {
+    private val recognizer = lazy {
         TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
     }
+    private val pdfEngine by lazy { PdfEngine(application) }
+    private val backup by lazy { DocumentBackup(application, repository) }
 
     private val _uiState = MutableStateFlow(ScanUiState())
     val uiState: StateFlow<ScanUiState> = _uiState.asStateFlow()
+    private val _documentWork = MutableStateFlow(DocumentWork())
+    val documentWork = _documentWork.asStateFlow()
+    private val _restorePreview = MutableStateFlow<RestorePreview?>(null)
+    val restorePreview = _restorePreview.asStateFlow()
+    private val _exportPreview = MutableStateFlow<ExportPreview?>(null)
+    val exportPreview = _exportPreview.asStateFlow()
+
+    private val _searchQuery = MutableStateFlow("")
+    val searchQuery = _searchQuery.asStateFlow()
 
     private val _uiEvents = MutableSharedFlow<ScanUiEvent>(extraBufferCapacity = 1)
     val uiEvents = _uiEvents.asSharedFlow()
@@ -75,29 +134,66 @@ class MainViewModel(
     /** Running OCR job — a new scan/OCR cancels the old one (stale-response guard). */
     private var ocrJob: Job? = null
 
-    /** Save double-tap guard (duplicate history guard). */
-    private var isSaving = false
+    private var activeHistoryId: Long? = null
+    private var documentJob: Job? = null
+    private var importedFiles: List<File> = emptyList()
+    private var pendingRestore: PreparedRestore? = null
+    private var exportedPdf: File? = null
 
     val pagedScans: Flow<PagingData<ScanHistory>> = repository.getScansPaged()
         .cachedIn(viewModelScope)
 
-    fun updateScanResults(images: List<Uri>, pdf: Uri?, defaultName: String) {
-        _uiState.update { 
-            it.copy(
-                imageUris = images, 
-                pdfUri = pdf,
-                documentName = defaultName,
-                showRenameDialog = true
-            )
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val searchResults: Flow<PagingData<ScanSearchResult>> = searchQuery
+        .flatMapLatest { value ->
+            if (value.isBlank()) kotlinx.coroutines.flow.flowOf(PagingData.empty())
+            else repository.searchScansPaged(value)
+        }
+        .cachedIn(viewModelScope)
+
+    init {
+        viewModelScope.launch {
+            try {
+                cleanStaleDocumentWork(application)
+                backup.recoverInterruptedRestores()
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                Logger.e(TAG, "Backup recovery failed", error)
+            }
         }
     }
 
+    fun searchDocuments(query: String) {
+        _searchQuery.value = query.take(200)
+    }
+
+    fun updateScanResults(images: List<Uri>, pdf: Uri?, defaultName: String) {
+        // Empty scanner results cannot be saved and must never open the naming dialog.
+        if (_uiState.value.isSaving || (images.isEmpty() && pdf == null)) return
+        ocrJob?.cancel()
+        releaseImportedFiles()
+        activeHistoryId = null
+        _uiState.value = ScanUiState(
+            imageUris = images,
+            pdfUri = pdf,
+            pageCount = images.size.takeIf { it > 0 },
+            documentName = defaultName,
+            showRenameDialog = true
+        )
+    }
+
     fun updateDocumentName(name: String) {
-        _uiState.update { it.copy(documentName = name) }
+        _uiState.update { if (it.isSaving) it else it.copy(documentName = name) }
     }
 
     fun dismissRenameDialog() {
-        _uiState.update { it.copy(showRenameDialog = false) }
+        if (_uiState.value.isSaving) return
+        if (importedFiles.isNotEmpty()) {
+            releaseImportedFiles()
+            _uiState.value = ScanUiState()
+        } else {
+            _uiState.update { it.copy(showRenameDialog = false) }
+        }
     }
 
     fun dismissBottomSheet() {
@@ -105,31 +201,31 @@ class MainViewModel(
     }
 
     fun showPdfViewer() {
-        _uiState.update { it.copy(showPdfViewer = true) }
+        _uiState.update { if (it.pdfUri == null) it else it.copy(showPdfViewer = true) }
     }
 
-    fun openScanFromHistory(scan: ScanHistory) {
-        val pageUris = runCatching {
-            val raw = scan.pageUrisJson ?: return@runCatching emptyList<Uri>()
-            val arr = org.json.JSONArray(raw)
-            (0 until arr.length()).mapNotNull { i ->
-                runCatching { android.net.Uri.parse(arr.optString(i)) }.getOrNull()
-            }
-        }.getOrDefault(emptyList())
-        val thumbnailUris = if (pageUris.isNotEmpty()) pageUris else scan.thumbnailUri?.let { raw ->
-            runCatching { android.net.Uri.parse(raw) }.getOrNull()?.let { listOf(it) }
-        } ?: emptyList()
-        val pdf = scan.pdfUri?.let { raw ->
-            runCatching { android.net.Uri.parse(raw) }.getOrNull()
+    fun openScanFromHistory(scan: ScanHistory, pageIndex: Int = 0) {
+        if (_uiState.value.isSaving) return
+        val images = historyPageUris(scan).mapNotNull(::parseStoredUri)
+        val thumbnail = parseStoredUri(scan.thumbnailUri)
+        val pdf = parseStoredUri(scan.pdfUri)
+        if (images.isEmpty() && thumbnail == null && pdf == null) {
+            _uiEvents.tryEmit(ScanUiEvent.ShowToastRes(R.string.operation_failed))
+            return
         }
-        _uiState.update {
-            it.copy(
-                imageUris = thumbnailUris,
-                pdfUri = pdf,
-                documentName = scan.title,
-                showPdfViewer = pdf != null
-            )
-        }
+        ocrJob?.cancel()
+        releaseImportedFiles()
+        activeHistoryId = scan.id
+        _uiState.value = ScanUiState(
+            imageUris = images,
+            pdfUri = pdf,
+            thumbnailUri = thumbnail,
+            pageCount = scan.pageCount ?: images.size.takeIf { it > 0 },
+            source = scan.source,
+            viewerPage = pageIndex,
+            documentName = scan.title,
+            showPdfViewer = pdf != null
+        )
     }
 
     fun dismissPdfViewer() {
@@ -137,20 +233,26 @@ class MainViewModel(
     }
 
     /** Turns one image into text with ML Kit (shared core of both OCR flows — DUP-01). */
-    private suspend fun recognizeImage(imageUri: Uri): String {
+    private suspend fun recognizeImage(imageUri: Uri): Text {
         val context = getApplication<Application>()
         val image = withContext(Dispatchers.IO) {
             InputImage.fromFilePath(context, imageUri)
         }
-        return suspendCancellableCoroutine { continuation ->
-            textRecognizer.process(image)
-                .addOnSuccessListener { visionText ->
-                    continuation.resume(visionText.text)
-                }
-                .addOnFailureListener { e ->
-                    continuation.resumeWithException(e)
-                }
-        }
+        return recognize(image)
+    }
+
+    private suspend fun recognize(image: InputImage): Text = suspendCancellableCoroutine { continuation ->
+        recognizer.value.process(image)
+            .addOnSuccessListener(continuation::resume)
+            .addOnFailureListener(continuation::resumeWithException)
+            .addOnCanceledListener {
+                continuation.resumeWithException(IOException("Text recognition was cancelled"))
+            }
+    }
+
+    // The PDF engine owns and recycles the bitmap after the caller returns.
+    private suspend fun recognizeBitmap(bitmap: Bitmap): Text = withContext(NonCancellable) {
+        recognize(InputImage.fromBitmap(bitmap, 0))
     }
 
     private fun showOcrError() {
@@ -165,94 +267,269 @@ class MainViewModel(
     }
 
     fun extractTextFromImage(imageUri: Uri) {
-        ocrJob?.cancel()
-        ocrJob = viewModelScope.launch {
-            _uiState.update { it.copy(isOcrLoading = true, extractedText = "", ocrProgress = 0, ocrTotal = 1) }
-            val started = System.currentTimeMillis()
-            Logger.d(TAG, "OCR started (single page)")
+        val index = _uiState.value.imageUris.indexOf(imageUri).coerceAtLeast(0)
+        startOcr(listOf(index to imageUri), null)
+    }
 
+    fun extractTextFromAllImages() {
+        val scan = _uiState.value
+        val pages = scan.imageUris.ifEmpty {
+            if (scan.pdfUri == null) listOfNotNull(scan.thumbnailUri) else emptyList()
+        }
+        val pdf = scan.pdfUri.takeIf { pages.isEmpty() }
+        if (pages.isNotEmpty() || pdf != null) {
+            startOcr(pages.mapIndexed { index, uri -> index to uri }, pdf)
+        }
+    }
+
+    fun cancelOcr() {
+        ocrJob?.cancel()
+        _uiState.update { it.copy(isOcrLoading = false) }
+    }
+
+    private fun startOcr(imagePages: List<Pair<Int, Uri>>, pdf: Uri?) {
+        if (_uiState.value.isOcrLoading) return
+        ocrJob?.cancel()
+        val scanId = activeHistoryId
+        val app = getApplication<Application>()
+        _uiState.update {
+            it.copy(isOcrLoading = true, showBottomSheet = false, extractedText = "", ocrProgress = 0, ocrTotal = imagePages.size)
+        }
+        ocrJob = viewModelScope.launch {
+            var stagedPdf: File? = null
             try {
-                val result = recognizeImage(imageUri)
+                val saved = scanId?.let { repository.getOcrPages(it) }.orEmpty()
+                val completed = saved.filter { it.text != null }.associateBy { it.pageIndex }
+                val results = sortedMapOf<Int, String>()
+                var failed = 0
+                var processed = 0
+                val total: Int
+
+                suspend fun record(index: Int, result: Result<String>) = withContext(Dispatchers.Main.immediate) {
+                    val error = result.exceptionOrNull()
+                    if (error is CancellationException) throw error
+                    val value = result.getOrNull()
+                    if (error != null) {
+                        Logger.e(TAG, "OCR page failed (index=$index)", error)
+                        failed++
+                    }
+                    if (scanId != null && activeHistoryId == scanId && completed[index] == null) {
+                        repository.saveOcrPage(ScanOcrPage(scanId, index, value))
+                    }
+                    if (value != null) results[index] = value
+                    processed++
+                    _uiState.update { it.copy(ocrProgress = processed) }
+                }
+
+                if (pdf != null) {
+                    val file = createDocumentTempFile(app, ".pdf")
+                    stagedPdf = file
+                    copyPdfToFile(app, pdf, file)
+                    total = pdfEngine.inspect(file)
+                    _uiState.update { it.copy(ocrTotal = total) }
+                    val pending = (0 until total).filterNot(completed::containsKey)
+                    val existing = completed.filterKeys { it in 0 until total }
+                    existing.forEach { (index, page) -> record(index, Result.success(page.text.orEmpty())) }
+                    pdfEngine.visitPages(file, pending) { index, pageResult ->
+                        val result = runCatching {
+                            val page = pageResult.getOrThrow()
+                            page.bitmap?.let { recognizeBitmap(it).text } ?: page.text
+                        }
+                        record(index, result)
+                    }
+                } else {
+                    total = imagePages.size
+                    imagePages.forEach { (index, uri) ->
+                        ensureActive()
+                        val result = completed[index]?.text?.let { Result.success(it) }
+                            ?: runCatching { recognizeImage(uri).text }
+                        record(index, result)
+                    }
+                }
+
                 ensureActive()
-                _uiState.update {
-                    it.copy(
-                        extractedText = result,
-                        isOcrLoading = false,
-                        showBottomSheet = result.isNotBlank()
-                    )
+                val text = results.values.filter { it.isNotBlank() }.joinToString(PAGE_SEPARATOR)
+                _uiState.update { it.copy(extractedText = text, isOcrLoading = false, showBottomSheet = text.isNotBlank()) }
+                when {
+                    total > 1 && failed == total -> _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.ocr_all_pages_failed))
+                    failed == 1 && total == 1 -> _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.ocr_failed))
+                    failed > 0 -> _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.ocr_pages_failed, failed))
+                    text.isBlank() -> _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.text_not_found))
                 }
-                if (result.isBlank()) {
-                    _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.text_not_found))
-                }
-                Logger.d(TAG, "OCR bitti (tek sayfa, ${System.currentTimeMillis() - started} ms)")
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Logger.e(TAG, "OCR failed (single page)", e)
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                Logger.e(TAG, "OCR failed", error)
                 showOcrError()
+            } finally {
+                stagedPdf?.delete()
             }
         }
     }
 
-    fun extractTextFromAllImages() {
-        val imageUris = _uiState.value.imageUris
-        if (imageUris.isEmpty()) return
-
-        ocrJob?.cancel()
-        ocrJob = viewModelScope.launch {
-            _uiState.update { it.copy(isOcrLoading = true, extractedText = "", ocrProgress = 0, ocrTotal = imageUris.size) }
-            val context = getApplication<Application>()
-            val started = System.currentTimeMillis()
-            Logger.d(TAG, "OCR started (${imageUris.size} pages)")
-
-            try {
-                val results = mutableListOf<String>()
-                var failedPages = 0
-
-                imageUris.forEachIndexed { index, uri ->
-                    ensureActive()
-                    try {
-                        val result = recognizeImage(uri)
-                        results.add(result)
-                        _uiState.update { it.copy(ocrProgress = index + 1) }
-                    } catch (e: Exception) {
-                        if (e is kotlinx.coroutines.CancellationException) throw e
-                        Logger.e(TAG, "OCR page failed (index=$index)", e)
-                        results.add("")
-                        failedPages++
-                    }
-                }
-
-                val combinedText = results.filter { it.isNotBlank() }.joinToString(PAGE_SEPARATOR)
-
-                _uiState.update {
-                    it.copy(
-                        extractedText = combinedText,
-                        isOcrLoading = false,
-                        showBottomSheet = combinedText.isNotBlank()
-                    )
-                }
-
-                when {
-                    failedPages > 0 && combinedText.isBlank() ->
-                        _uiEvents.emit(ScanUiEvent.ShowToast(context.getString(R.string.ocr_all_pages_failed)))
-                    failedPages > 0 ->
-                        _uiEvents.emit(ScanUiEvent.ShowToast(context.getString(R.string.ocr_pages_failed, failedPages)))
-                    combinedText.isBlank() ->
-                        _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.text_not_found))
-                }
-                Logger.d(TAG, "OCR bitti (${imageUris.size} sayfa, $failedPages hata, ${System.currentTimeMillis() - started} ms)")
-            } catch (e: Exception) {
-                if (e is kotlinx.coroutines.CancellationException) throw e
-                Logger.e(TAG, "OCR failed (multi page)", e)
-                showOcrError()
+    fun importPdf(uri: Uri, fallbackName: String) = runDocumentWork(R.string.pdf_import_failed) {
+        val app = getApplication<Application>()
+        val pdf = createDocumentTempFile(app, ".pdf")
+        var cover: File? = null
+        var keep = false
+        try {
+            copyPdfToFile(app, uri, pdf)
+            val count = pdfEngine.inspect(pdf)
+            cover = createDocumentTempFile(app, ".jpg")
+            createPdfCover(pdf, cover)
+            val name = withContext(Dispatchers.IO) {
+                runCatching {
+                    app.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)
+                        ?.use { if (it.moveToFirst()) it.getString(0) else null }
+                }.getOrNull()
+            }
+            ensureActive()
+            ocrJob?.cancel()
+            releaseImportedFiles()
+            importedFiles = listOf(pdf, cover)
+            keep = true
+            activeHistoryId = null
+            val title = name?.let { if (it.endsWith(".pdf", true)) it.dropLast(4) else it }
+            _uiState.value = ScanUiState(
+                pdfUri = Uri.fromFile(pdf),
+                thumbnailUri = Uri.fromFile(cover),
+                pageCount = count,
+                source = ScanHistory.SOURCE_PDF,
+                documentName = resolveDocumentName(title.orEmpty(), fallbackName),
+                showRenameDialog = true
+            )
+        } finally {
+            if (!keep) {
+                pdf.delete()
+                cover?.delete()
             }
         }
+    }
+
+    fun createBackup(destination: Uri) = runDocumentWork(R.string.backup_failed) {
+        val count = backup.exportTo(destination)
+        _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.backup_created, count))
+    }
+
+    fun inspectBackup(source: Uri) = runDocumentWork(R.string.restore_failed) {
+        discardRestore()
+        val prepared = backup.prepareRestore(source)
+        pendingRestore = prepared
+        _restorePreview.value = RestorePreview(prepared.documentCount, prepared.newCount, prepared.duplicateCount)
+    }
+
+    fun restoreBackup() {
+        val prepared = pendingRestore ?: return
+        runDocumentWork(R.string.restore_failed) {
+            try {
+                val added = backup.restore(prepared)
+                _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.restore_completed, added))
+            } finally {
+                withContext(Dispatchers.IO + NonCancellable) { prepared.close() }
+                pendingRestore = null
+                _restorePreview.value = null
+            }
+        }
+    }
+
+    fun discardRestore() {
+        val prepared = pendingRestore
+        pendingRestore = null
+        _restorePreview.value = null
+        if (prepared != null) viewModelScope.launch(Dispatchers.IO) { prepared.close() }
+    }
+
+    fun preparePdfExport(options: PdfExportOptions) {
+        val scan = _uiState.value
+        val pdf = scan.pdfUri ?: return
+        runDocumentWork(R.string.save_failed) {
+            discardExport()
+            val app = getApplication<Application>()
+            val source = createDocumentTempFile(app, ".pdf")
+            var output: File? = null
+            var keep = false
+            try {
+                val destination = createDocumentTempFile(app, ".pdf")
+                output = destination
+                copyPdfToFile(app, pdf, source)
+                val result = pdfEngine.export(source, destination, options, ::recognizePdfLines) { current, total ->
+                    _documentWork.update { it.copy(current = current, total = total) }
+                }
+                ensureActive()
+                exportedPdf = destination
+                keep = true
+                _exportPreview.value = ExportPreview(
+                    scan.documentName.toSafeFileName(".pdf"), Uri.fromFile(destination),
+                    destination.length(), source.length(), result
+                )
+            } finally {
+                source.delete()
+                if (!keep) output?.delete()
+            }
+        }
+    }
+
+    fun savePdfExport(destination: Uri) {
+        val file = exportedPdf ?: return
+        runDocumentWork(R.string.save_failed) {
+            writeNewDocument(getApplication(), destination, file)
+            _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.pdf_export_saved))
+            discardExport()
+        }
+    }
+
+    fun sharePdfExport() {
+        val file = exportedPdf ?: return
+        val name = _exportPreview.value?.fileName ?: return
+        runDocumentWork(R.string.save_failed) {
+            val intent = shareFile(getApplication(), Uri.fromFile(file), "application/pdf", name).getOrThrow()
+            _uiEvents.emit(ScanUiEvent.Share(intent))
+            discardExport()
+        }
+    }
+
+    fun discardExport() {
+        exportedPdf?.delete()
+        exportedPdf = null
+        _exportPreview.value = null
+    }
+
+    fun cancelDocumentWork() {
+        documentJob?.cancel()
+    }
+
+    private suspend fun recognizePdfLines(bitmap: Bitmap): List<PdfTextLine> =
+        recognizeBitmap(bitmap).textBlocks.flatMap { block ->
+            block.lines.mapNotNull { line ->
+                line.boundingBox?.let { bounds ->
+                    PdfTextLine(line.text, bounds.left.toFloat(), bounds.top.toFloat(), bounds.right.toFloat(), bounds.bottom.toFloat())
+                }
+            }
+        }
+
+    private fun runDocumentWork(errorMessage: Int, action: suspend CoroutineScope.() -> Unit) {
+        if (_documentWork.value.running || _uiState.value.isSaving) return
+        _documentWork.value = DocumentWork(running = true)
+        documentJob = viewModelScope.launch {
+            try {
+                action()
+            } catch (error: Exception) {
+                if (error is CancellationException) throw error
+                Logger.e(TAG, "Document operation failed", error)
+                _uiEvents.emit(ScanUiEvent.ShowToastRes(errorMessage))
+            } finally {
+                _documentWork.value = DocumentWork()
+            }
+        }
+    }
+
+    private fun releaseImportedFiles() {
+        importedFiles.forEach { it.delete() }
+        importedFiles = emptyList()
     }
 
     fun saveCurrentScanToHistory() {
         val currentState = _uiState.value
-        if (currentState.imageUris.isEmpty() && currentState.pdfUri == null) return
-        if (isSaving) return
+        if (!currentState.showRenameDialog || currentState.isSaving) return
         val context = getApplication<Application>()
         val fallbackName = context.getString(R.string.default_doc_name)
         val resolvedName = resolveDocumentName(currentState.documentName, fallbackName)
@@ -261,47 +538,75 @@ class MainViewModel(
             return
         }
 
-        isSaving = true
-        viewModelScope.launch(Dispatchers.IO) {
+        _uiState.update { it.copy(isSaving = true) }
+        viewModelScope.launch {
             try {
-                // Scanner URIs are not persistent — history must open after restarts too
-                // so copy the PDF and cover into app-private storage and write the copy to the DB.
-                val safeBase = resolvedName.toSafeFileName("")
-                    .removeSuffix(".")
-                    .ifBlank { "HeraScan" }
-                val stablePdfUri = currentState.pdfUri?.let { uri ->
-                    copyUriToPrivateStorage(context, uri, "pdfs", "$safeBase.pdf")
-                        ?.toString() ?: uri.toString()
+                val savedScan = persistScan(context, currentState, resolvedName)
+                releaseImportedFiles()
+                activeHistoryId = savedScan.id
+                _uiState.update {
+                    it.copy(
+                        documentName = savedScan.title,
+                        imageUris = historyPageUris(savedScan).map(Uri::parse),
+                        pdfUri = savedScan.pdfUri?.let(Uri::parse),
+                        thumbnailUri = savedScan.thumbnailUri?.let(Uri::parse),
+                        showRenameDialog = false
+                    )
                 }
-                val stableThumbUri = currentState.imageUris.firstOrNull()?.let { uri ->
-                    copyUriToPrivateStorage(context, uri, "images", "${safeBase}_kapak.jpg")
-                        ?.toString() ?: uri.toString()
-                }
-                val stablePageUris = currentState.imageUris.mapIndexedNotNull { index, uri ->
-                    copyUriToPrivateStorage(context, uri, "images", "${safeBase}_s${index + 1}.jpg")
-                        ?.toString() ?: uri.toString()
-                }
-                val history = ScanHistory(
-                    title = resolvedName,
-                    dateMillis = System.currentTimeMillis(),
-                    pdfUri = stablePdfUri,
-                    thumbnailUri = stableThumbUri,
-                    pageUrisJson = org.json.JSONArray(stablePageUris).toString()
-                )
-                repository.insert(history)
-
-                withContext(Dispatchers.Main) {
-                    dismissRenameDialog()
-                    _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.saved_to_history))
-                }
+                _uiEvents.tryEmit(ScanUiEvent.ShowToastRes(R.string.saved_to_history))
             } catch (e: Exception) {
+                if (e is CancellationException) throw e
                 Logger.e(TAG, "History save failed", e)
-                withContext(Dispatchers.Main) {
-                    _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.save_history_failed))
-                }
+                _uiEvents.tryEmit(ScanUiEvent.ShowToastRes(R.string.save_history_failed))
             } finally {
-                isSaving = false
+                _uiState.update { it.copy(isSaving = false) }
             }
+        }
+    }
+
+    private suspend fun persistScan(
+        context: Application,
+        scan: ScanUiState,
+        title: String
+    ): ScanHistory = withContext(Dispatchers.IO) {
+        val copiedUris = mutableListOf<String>()
+        var committed = false
+        suspend fun copy(uri: Uri, folder: String, name: String): String {
+            ensureActive()
+            return withContext(NonCancellable) {
+                val copied = copyUriToPrivateStorage(context, uri, folder, name)
+                    ?: throw IOException("Unable to copy scan into private storage")
+                copied.toString().also(copiedUris::add)
+            }
+        }
+
+        try {
+            val safeBase = title.toSafeFileName("")
+            val pdf = scan.pdfUri?.let { copy(it, "pdfs", "$safeBase.pdf") }
+            val pages = scan.imageUris.mapIndexed { index, uri ->
+                copy(uri, "images", "${safeBase}_${index + 1}.jpg")
+            }
+            val thumbnail = pages.firstOrNull() ?: scan.thumbnailUri?.let {
+                copy(it, "images", "${safeBase}_cover.jpg")
+            }
+            val history = ScanHistory(
+                title = title,
+                dateMillis = System.currentTimeMillis(),
+                pdfUri = pdf,
+                thumbnailUri = thumbnail,
+                pageUrisJson = JSONArray(pages).toString(),
+                source = scan.source,
+                pageCount = scan.pageCount
+            )
+            ensureActive()
+            // Finish the insertion and record its outcome together before deciding whether to clean up.
+            withContext(NonCancellable) {
+                val id = repository.insert(history)
+                committed = true
+                history.copy(id = id)
+            }
+        } finally {
+            if (!committed) deletePrivateCopies(context, *copiedUris.toTypedArray())
         }
     }
 
@@ -313,45 +618,65 @@ class MainViewModel(
             _uiEvents.tryEmit(ScanUiEvent.ShowToastRes(R.string.doc_name_required))
             return
         }
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch {
             try {
-                repository.update(scan.copy(title = resolved))
-            } catch (e: Exception) {
-                Logger.e(TAG, "Record rename failed (id=${scan.id})", e)
-                withContext(Dispatchers.Main) {
-                    _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.operation_failed))
+                val count = repository.rename(scan.id, resolved)
+                if (count > 0 && activeHistoryId == scan.id) {
+                    _uiState.update { it.copy(documentName = resolved) }
                 }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Logger.e(TAG, "Record rename failed (id=${scan.id})", e)
+                _uiEvents.tryEmit(ScanUiEvent.ShowToastRes(R.string.operation_failed))
             }
         }
     }
 
     fun deleteScan(scan: ScanHistory) {
-        viewModelScope.launch(Dispatchers.IO) {
+        viewModelScope.launch {
             try {
-                repository.delete(scan)
-                // Also delete the record's app-private copies; otherwise orphaned files keep
-                // bloating app data (unreachable PDFs/covers).
-                val pageUris = runCatching {
-                    val arr = org.json.JSONArray(scan.pageUrisJson ?: "[]")
-                    (0 until arr.length()).map { arr.optString(it) }
-                }.getOrDefault(emptyList())
-                deletePrivateCopies(
-                    getApplication<Application>(),
-                    scan.pdfUri, scan.thumbnailUri, *pageUris.toTypedArray()
-                )
-            } catch (e: Exception) {
-                Logger.e(TAG, "Record delete failed (id=${scan.id})", e)
-                withContext(Dispatchers.Main) {
-                    _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.operation_failed))
+                withContext(Dispatchers.IO + NonCancellable) {
+                    repository.delete(scan)
+                    deletePrivateCopies(
+                        getApplication<Application>(),
+                        scan.pdfUri, scan.thumbnailUri, *historyPageUris(scan).toTypedArray()
+                    )
                 }
+                if (activeHistoryId == scan.id) {
+                    ocrJob?.cancel()
+                    activeHistoryId = null
+                    _uiState.value = ScanUiState()
+                }
+            } catch (e: Exception) {
+                if (e is CancellationException) throw e
+                Logger.e(TAG, "Record delete failed (id=${scan.id})", e)
+                _uiEvents.tryEmit(ScanUiEvent.ShowToastRes(R.string.operation_failed))
             }
         }
     }
 
     override fun onCleared() {
         super.onCleared()
-        textRecognizer.close()
+        releaseImportedFiles()
+        pendingRestore?.close()
+        discardExport()
+        if (recognizer.isInitialized()) recognizer.value.close()
     }
+}
+
+private fun historyPageUris(scan: ScanHistory): List<String> {
+    val raw = scan.pageUrisJson ?: return emptyList()
+    return try {
+        val pages = JSONArray(raw)
+        (0 until pages.length()).mapNotNull { pages.opt(it) as? String }
+    } catch (e: JSONException) {
+        Logger.e(TAG, "Invalid history page list (id=${scan.id})", e)
+        emptyList()
+    }
+}
+
+private fun parseStoredUri(raw: String?): Uri? = raw?.let(Uri::parse)?.takeIf {
+    it.scheme == "content" || it.scheme == "file"
 }
 
 class MainViewModelFactory(

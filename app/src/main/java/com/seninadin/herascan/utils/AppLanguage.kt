@@ -1,7 +1,11 @@
 package com.seninadin.herascan.utils
 
+import android.app.LocaleManager
 import android.content.Context
+import android.os.Build
+import android.os.LocaleList
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.core.content.edit
 import androidx.core.os.LocaleListCompat
 
 /**
@@ -39,28 +43,44 @@ object AppLanguage {
         context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY, null)
 
-    fun currentTag(context: Context): String = savedTag(context) ?: DEFAULT
+    fun currentTag(context: Context): String {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            val active = context.getSystemService(LocaleManager::class.java)
+                ?.applicationLocales?.get(0)?.toLanguageTag()
+            LANGUAGES.firstOrNull { it.second.equals(active, ignoreCase = true) }?.let {
+                return it.first
+            }
+        }
+        return savedTag(context) ?: DEFAULT
+    }
 
     /** Save and apply. Unknown/broken codes fall back to English. */
     fun apply(context: Context, code: String) {
         val entry = LANGUAGES.find { it.first == code } ?: LANGUAGES.first()
-        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-            .edit()
-            .putString(KEY, entry.first)
-            .apply()
-        AppCompatDelegate.setApplicationLocales(
-            LocaleListCompat.forLanguageTags(entry.second)
-        )
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit {
+            putString(KEY, entry.first)
+        }
+        applyTag(context, entry.second)
     }
 
     /** Once at startup: apply the saved preference; without a record English
      *  applies but is NOT written — the onboarding language picker must see the
      *  "no record" state. apply() saves once the user chooses. */
     fun applyStoredOrDefault(context: Context) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            context.getSystemService(LocaleManager::class.java)?.applicationLocales?.isEmpty == false
+        ) return
         val tag = savedTag(context) ?: DEFAULT
         val entry = LANGUAGES.find { it.first == tag } ?: LANGUAGES.first()
-        AppCompatDelegate.setApplicationLocales(
-            LocaleListCompat.forLanguageTags(entry.second)
-        )
+        applyTag(context, entry.second)
+    }
+
+    private fun applyTag(context: Context, tag: String) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.getSystemService(LocaleManager::class.java)?.applicationLocales =
+                LocaleList.forLanguageTags(tag)
+        } else {
+            AppCompatDelegate.setApplicationLocales(LocaleListCompat.forLanguageTags(tag))
+        }
     }
 }

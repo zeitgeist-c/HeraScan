@@ -14,3 +14,8 @@
 # Kotlin Coroutines
 -keepnames class kotlinx.coroutines.internal.MainDispatcherFactory {}
 -keepnames class kotlinx.coroutines.CoroutineExceptionHandler {}
+
+# PDFBox probes for an optional JPEG 2000 codec. HeraScan renders PDF pages
+# through Android PdfRenderer and only recompresses ordinary JPEG streams.
+-dontwarn com.gemalto.jp2.JP2Decoder
+-dontwarn com.gemalto.jp2.JP2Encoder

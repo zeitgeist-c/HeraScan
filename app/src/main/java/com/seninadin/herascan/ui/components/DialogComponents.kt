@@ -324,7 +324,7 @@ fun OcrResultContent(
                         type = "text/plain"
                         putExtra(Intent.EXTRA_TEXT, extractedText)
                     }
-                    context.startActivity(Intent.createChooser(intent, shareChooser))
+                    context.launchShareResult(Result.success(Intent.createChooser(intent, shareChooser)))
                 },
                 shape = MaterialTheme.shapes.medium,
                 modifier = Modifier.weight(1f).height(44.dp),
@@ -351,28 +351,19 @@ fun OcrResultContent(
         val saveDeniedMsg = stringResource(R.string.save_permission_denied)
         val defaultName = stringResource(R.string.default_doc_name)
         val runSaveWithPermission = rememberStoragePermissionGate(
+            onGranted = {
+                scope.launch {
+                    val base = resolveDocumentName(documentName, defaultName)
+                    val fileName = "${base}_${DateFormats.formatFileTimestamp(Date())}"
+                    val result = saveTextToFile(context, extractedText, fileName)
+                    val message = if (result.isSuccess) saveMsg else context.getString(R.string.save_failed)
+                    Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+                }
+            },
             onDenied = { Toast.makeText(context, saveDeniedMsg, Toast.LENGTH_SHORT).show() }
         )
         OutlinedButton(
-            onClick = {
-                runSaveWithPermission {
-                    scope.launch {
-                        val base = resolveDocumentName(documentName, defaultName)
-                        val fileName = "${base}_${DateFormats.formatFileTimestamp(Date())}"
-                        val result = saveTextToFile(context, extractedText, fileName)
-                        if (result.isSuccess) {
-                            Toast.makeText(context, saveMsg, Toast.LENGTH_SHORT).show()
-                        } else {
-                            val error = result.exceptionOrNull()?.message
-                            Toast.makeText(
-                                context,
-                                error ?: context.getString(R.string.save_failed),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                }
-            },
+            onClick = runSaveWithPermission,
             shape = MaterialTheme.shapes.medium,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
             modifier = Modifier.fillMaxWidth().height(44.dp)
@@ -423,6 +414,7 @@ fun RenameDocumentDialog(
             OutlinedTextField(
                 value = uiState.documentName,
                 onValueChange = { viewModel.updateDocumentName(it) },
+                enabled = !uiState.isSaving,
                 label = {
                     Text(
                         text = stringResource(R.string.document_name),
@@ -443,20 +435,26 @@ fun RenameDocumentDialog(
         confirmButton = {
             Button(
                 onClick = { viewModel.saveCurrentScanToHistory() },
+                enabled = !uiState.isSaving && uiState.documentName.isNotBlank(),
                 shape = MaterialTheme.shapes.medium,
                 colors = ButtonDefaults.buttonColors(
                     containerColor = MaterialTheme.colorScheme.primary
                 )
             ) {
-                Text(
-                    text = stringResource(R.string.save),
-                    style = MaterialTheme.typography.labelLarge
-                )
+                if (uiState.isSaving) {
+                    CircularProgressIndicator(modifier = Modifier.size(20.dp), strokeWidth = 2.dp)
+                } else {
+                    Text(
+                        text = stringResource(R.string.save),
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                }
             }
         },
         dismissButton = {
             TextButton(
-                onClick = { viewModel.dismissRenameDialog() }
+                onClick = { viewModel.dismissRenameDialog() },
+                enabled = !uiState.isSaving
             ) {
                 Text(
                     text = stringResource(R.string.cancel),

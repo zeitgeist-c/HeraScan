@@ -37,13 +37,16 @@ Every step — scanning, OCR, history — runs on the device. There is no accoun
 |---|---|
 | **Document scanner** | ML Kit Document Scanner, FULL mode, gallery import, 50-page limit per scan |
 | **Outputs** | JPEG per page and a combined PDF |
-| **Offline OCR** | on-device ML Kit Text Recognition (Latin), result in a bottom sheet |
+| **Offline OCR** | on-device Latin text recognition, with page-level results saved in history |
 | **PDF viewer** | in-app paging through the scanned PDF |
 | **Save and share** | PDF and OCR text to `Documents/HeraScan`, share via FileProvider |
-| **History** | Room database with Paging 3, page size 20; reopen, rename, delete |
-| **Smart naming** | rename dialog with a date-prefixed default name in Turkish format |
-| **Cache hygiene** | scan cache older than 24 hours is cleaned automatically |
-| **Turkish UI** | `tr-TR` strings and date formatting |
+| **History** | search titles and recognized text, open the matching PDF page, rename or delete |
+| **PDF import** | open a PDF from the file picker or another Android app |
+| **Searchable PDF export** | add selectable text and optionally reduce image size while keeping the original |
+| **Local backup** | export an unencrypted ZIP and preview an additive restore |
+| **Smart naming** | rename dialog with a localized date and time in the default name |
+| **Cache hygiene** | temporary sharing files older than 24 hours are removed when the app opens |
+| **Languages** | 13 interface languages, with English as the first-launch default |
 | **Material 3** | Compose, Coil for thumbnails, dynamic colour off for a stable look |
 
 ---
@@ -56,7 +59,7 @@ Every step — scanning, OCR, history — runs on the device. There is no accoun
 
 The empty state, and the app's only screen with no document loaded.
 
-- **Header** — logo, `HeraScan`, and the running version (`v0.5.12`).
+- **Header** — logo, `HeraScan`, and the running version (`v0.6.0`).
 - **Empty illustration** — *"No Documents Scanned Yet"*, then the hint *"Take a photo or pick from gallery · Up to 50 pages"*.
 - **New Scan** — the blue action button, bottom right.
 
@@ -101,7 +104,7 @@ The naming dialog that closes a scan.
 
 - **Title** — *Name Your Document*.
 - **Hint** — *"Give it a meaningful name to find it easily later"*.
-- **Default** — a date-prefixed name in Turkish format (`Document 27 October 2026 03:06`), already selected so typing replaces it.
+- **Default** — a localized name with the scan date and time (`Document 27 October 2026 03:06`).
 - **Cancel** / **Save**.
 
 The name becomes the PDF filename and the history entry, so the default is readable rather than a random identifier.
@@ -136,19 +139,19 @@ Opening a scan here is the fastest check that the PDF is readable before sharing
 
 HeraScan ships as an APK:
 
-1. Copy `HeraScan-0.5.12.apk` to the device.
+1. Copy `HeraScan-0.6.0.apk` to the device.
 2. Allow installation from that source when prompted.
-3. Open the app and grant camera access on the first scan.
+3. Open the app and start a scan through the Google Play services scanner.
 
-Android 8.0 (API 26) or newer; built and tested against Android SDK 34 on Android 15.
+Requires Android 7.0 (API 24) or newer and Google Play services for scanning.
 
 ## Permissions
 
 | Permission | Why |
 |---|---|
 | **Camera** | capturing pages, through ML Kit's scanner UI |
-| **Storage / MediaStore** | writing the PDF and OCR text to `Documents/HeraScan` |
-| **Internet** | only for the one-time ML Kit model download; scanning and OCR then run offline |
+| **Storage** | Android 7–9 requests write permission for exports to `Documents/HeraScan` |
+| **First-time setup** | Google Play services may need a network connection to download the scanner module |
 
 No account, no analytics, no crash reporting.
 
@@ -156,16 +159,16 @@ No account, no analytics, no crash reporting.
 
 | Artifact | Location |
 |---|---|
-| PDF | `Documents/HeraScan` (via MediaStore) |
+| Exported PDF | `Documents/HeraScan` |
 | OCR text | `Documents/HeraScan` |
-| History and thumbnails | app-internal Room database |
-| Scan cache | app cache, cleaned after 24 hours |
+| History | app-internal Room database, with PDFs and page images in app-private storage |
+| Temporary sharing copies | app cache, removed on startup after 24 hours |
 
 Deleting a history entry removes the app's record; files already saved to Documents stay where they are.
 
 ## Build from source
 
-Requirements: JDK 17, Android SDK 34, Gradle wrapper in the repo.
+Requirements: JDK 17, Android SDK 35, Gradle wrapper in the repo. Set `sdk.dir` in `local.properties` to your Android SDK path.
 
 ```powershell
 ./gradlew test lint assembleDebug
@@ -177,14 +180,14 @@ Release APK:
 ./gradlew assembleRelease
 ```
 
-The signing config is read from `keystore.properties`, which is git-ignored and never committed. Without it a release build produces an unsigned APK.
+Local release signing reads `keystore.properties`. Without signing configuration a local release build is unsigned. The GitHub release workflow uses the `HERASCAN_KEYSTORE_BASE64`, `HERASCAN_STORE_PASSWORD`, `HERASCAN_KEY_ALIAS` and `HERASCAN_KEY_PASSWORD` repository secrets. Use the same release key as existing installations.
 
 ## Known limits
 
 - **The package id is `com.seninadin.herascan`.** It is the app's identity on the device: changing it would make every existing install a separate app and break updates. It is unrelated to the source repository name.
 - **OCR is Latin only.** Other scripts need a different ML Kit recogniser.
 - **No in-app camera.** Scanning goes through Google's ML Kit scanner UI; a device without Google Play services cannot scan.
-- **No cloud backup.** History lives in app storage; uninstalling removes it.
+- **Local backup is manual.** Create and verify a backup before uninstalling or switching devices. It contains the documents and recognized text, so choose a trusted destination.
 - **No batch export.** Documents are shared one at a time.
 
 ## License

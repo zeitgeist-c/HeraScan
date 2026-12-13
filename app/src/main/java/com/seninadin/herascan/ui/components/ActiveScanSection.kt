@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -33,7 +34,6 @@ import com.seninadin.herascan.utils.rememberStoragePermissionGate
 import com.seninadin.herascan.utils.shareFile
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
-import java.util.Locale
 
 // ════════════════════════════════════════════════════════════════
 //  Helper components
@@ -46,7 +46,7 @@ internal fun SectionLabel(
     modifier: Modifier = Modifier
 ) {
     Text(
-        text = text.uppercase(Locale.getDefault()),
+        text = text.uppercase(LocalConfiguration.current.locales[0]),
         style = MaterialTheme.typography.labelSmall.copy(letterSpacing = 0.08.sp),
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier
@@ -156,18 +156,20 @@ private fun PdfBanner(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = stringResource(R.string.page_count_format, pageCount),
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.secondary
-                )
+                if (pageCount > 0) {
+                    Text(
+                        text = stringResource(R.string.page_count_format, pageCount),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                }
             }
             // View button
             FilledTonalButton(
                 onClick = onView,
                 shape = MaterialTheme.shapes.small,
                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
-                modifier = Modifier.height(30.dp),
+                modifier = Modifier.heightIn(min = 48.dp),
                 colors = ButtonDefaults.filledTonalButtonColors(
                     containerColor = MaterialTheme.colorScheme.secondary,
                     contentColor = MaterialTheme.colorScheme.onSecondary
@@ -258,13 +260,15 @@ private fun ActionCard(
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.SemiBold,
                 color = labelColor,
-                maxLines = 1
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.labelSmall,
                 color = subtitleColor,
-                maxLines = 1
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -278,8 +282,7 @@ private fun OcrActionRow(
 ) {
     Surface(
         onClick = {
-            if (uiState.imageUris.size > 1) viewModel.extractTextFromAllImages()
-            else uiState.imageUris.firstOrNull()?.let { viewModel.extractTextFromImage(it) }
+            viewModel.extractTextFromAllImages()
         },
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
@@ -317,8 +320,9 @@ private fun OcrActionRow(
             }
             // Metin
             Column(modifier = Modifier.weight(1f)) {
-                val title = if (uiState.imageUris.size > 1)
-                    stringResource(R.string.read_all_pages, uiState.imageUris.size)
+                val count = uiState.pageCount ?: uiState.imageUris.size
+                val title = if (count > 1)
+                    stringResource(R.string.read_all_pages, count)
                 else
                     stringResource(R.string.read_text)
                 val subtitle = if (uiState.isOcrLoading && uiState.ocrTotal > 1)
@@ -357,8 +361,11 @@ fun ActiveScanSection(
     uiState: ScanUiState,
     viewModel: MainViewModel,
     context: Context,
-    scope: CoroutineScope
+    scope: CoroutineScope,
+    onExport: () -> Unit
 ) {
+    val pages = uiState.pageCount ?: uiState.imageUris.size
+    val thumbnails = uiState.imageUris.ifEmpty { listOfNotNull(uiState.thumbnailUri) }
     // ── Section header ─────────────────────────────────────────────
     SectionLabel(stringResource(R.string.current_scan))
 
@@ -388,18 +395,20 @@ fun ActiveScanSection(
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
                 )
-                Spacer(Modifier.width(8.dp))
-                Surface(
-                    shape = MaterialTheme.shapes.extraLarge,
-                    color = MaterialTheme.colorScheme.primaryContainer
-                ) {
-                    Text(
-                        text = stringResource(R.string.page_count_badge, uiState.imageUris.size),
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                    )
+                if (pages > 0) {
+                    Spacer(Modifier.width(8.dp))
+                    Surface(
+                        shape = MaterialTheme.shapes.extraLarge,
+                        color = MaterialTheme.colorScheme.primaryContainer
+                    ) {
+                        Text(
+                            text = stringResource(R.string.page_count_badge, pages),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
                 }
             }
 
@@ -409,7 +418,7 @@ fun ActiveScanSection(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                itemsIndexed(uiState.imageUris) { index, uri ->
+                itemsIndexed(thumbnails) { index, uri ->
                     PageThumbnail(
                         uri = uri,
                         index = index,
@@ -422,7 +431,7 @@ fun ActiveScanSection(
             if (uiState.pdfUri != null) {
                 PdfBanner(
                     documentName = uiState.documentName,
-                    pageCount = uiState.imageUris.size,
+                    pageCount = pages,
                     onView = { viewModel.showPdfViewer() },
                     modifier = Modifier.padding(start = 14.dp, end = 14.dp, bottom = 14.dp)
                 )
@@ -435,9 +444,23 @@ fun ActiveScanSection(
     // ── Actions section ────────────────────────────────────────────
     SectionLabel(stringResource(R.string.actions))
 
-    val pdfNotFoundMsg = stringResource(R.string.pdf_not_found)
     val pdfSaveDeniedMsg = stringResource(R.string.save_permission_denied)
     val runSaveWithPermission = rememberStoragePermissionGate(
+        onGranted = {
+            val pdf = uiState.pdfUri
+            if (pdf != null) {
+                scope.launch {
+                    val result = savePdfToDevice(context, pdf, uiState.documentName)
+                    val savedName = result.getOrNull()
+                    val message = if (savedName != null) {
+                        context.getString(R.string.save_success, savedName)
+                    } else {
+                        context.getString(R.string.save_failed)
+                    }
+                    Toast.makeText(context, message, Toast.LENGTH_LONG).show()
+                }
+            }
+        },
         onDenied = { Toast.makeText(context, pdfSaveDeniedMsg, Toast.LENGTH_SHORT).show() }
     )
 
@@ -451,6 +474,7 @@ fun ActiveScanSection(
             label = stringResource(R.string.share_pdf),
             subtitle = stringResource(R.string.app_chooser),
             style = ActionStyle.Primary,
+            enabled = uiState.pdfUri != null,
             modifier = Modifier.weight(1f),
             onClick = {
                 uiState.pdfUri?.let { uri ->
@@ -459,7 +483,7 @@ fun ActiveScanSection(
                             shareFile(context, uri, "application/pdf", uiState.documentName)
                         )
                     }
-                } ?: Toast.makeText(context, pdfNotFoundMsg, Toast.LENGTH_SHORT).show()
+                }
             }
         )
         ActionCard(
@@ -467,33 +491,9 @@ fun ActiveScanSection(
             label = stringResource(R.string.save_pdf),
             subtitle = stringResource(R.string.save_destination),
             style = ActionStyle.Secondary,
+            enabled = uiState.pdfUri != null,
             modifier = Modifier.weight(1f),
-            onClick = {
-                runSaveWithPermission {
-                    scope.launch {
-                        val result = savePdfToDevice(
-                            context,
-                            uiState.pdfUri,
-                            uiState.documentName
-                        )
-                        if (result.isSuccess) {
-                            val fileName = result.getOrNull()
-                            Toast.makeText(
-                                context,
-                                context.getString(R.string.save_success, fileName),
-                                Toast.LENGTH_LONG
-                            ).show()
-                        } else {
-                            val error = result.exceptionOrNull()?.message
-                            Toast.makeText(
-                                context,
-                                error ?: context.getString(R.string.save_failed),
-                                Toast.LENGTH_SHORT
-                            ).show()
-                        }
-                    }
-                }
-            }
+            onClick = runSaveWithPermission
         )
     }
 
@@ -509,6 +509,7 @@ fun ActiveScanSection(
             label = stringResource(R.string.share_image),
             subtitle = stringResource(R.string.first_page),
             style = ActionStyle.Outlined,
+            enabled = uiState.imageUris.isNotEmpty(),
             modifier = Modifier.weight(1f),
             onClick = {
                 if (uiState.imageUris.isNotEmpty()) {
@@ -531,8 +532,17 @@ fun ActiveScanSection(
         )
     }
 
-    Spacer(Modifier.height(8.dp))
-
-    // OCR Butonu
-    OcrActionRow(uiState = uiState, viewModel = viewModel)
+    if (uiState.pdfUri != null) {
+        Spacer(Modifier.height(8.dp))
+        OutlinedButton(onClick = onExport, modifier = Modifier.fillMaxWidth()) {
+            Text(stringResource(R.string.pdf_export_options))
+        }
+    }
+    if (uiState.imageUris.isNotEmpty() || uiState.pdfUri != null || uiState.thumbnailUri != null) {
+        Spacer(Modifier.height(8.dp))
+        OcrActionRow(uiState = uiState, viewModel = viewModel)
+        if (uiState.isOcrLoading) {
+            TextButton(onClick = viewModel::cancelOcr) { Text(stringResource(R.string.cancel)) }
+        }
+    }
 }

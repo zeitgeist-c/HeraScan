@@ -59,7 +59,7 @@ Every step — scanning, OCR, history — runs on the device. There is no accoun
 
 The empty state, and the app's only screen with no document loaded.
 
-- **Header** — logo, `HeraScan`, and the running version (`v0.6.1`).
+- **Header** — logo, `HeraScan`, and the running version (`v0.6.2`).
 - **Empty illustration** — *"No Documents Scanned Yet"*, then the hint *"Take a photo or pick from gallery"*.
 - **New Scan** — the blue action button, bottom right.
 
@@ -139,7 +139,7 @@ Opening a scan here is the fastest check that the PDF is readable before sharing
 
 HeraScan ships as an APK:
 
-1. Copy `HeraScan-0.6.1.apk` to the device.
+1. Copy `HeraScan-0.6.2.apk` to the device.
 2. Allow installation from that source when prompted.
 3. Open the app and start a scan through the Google Play services scanner.
 
@@ -180,7 +180,7 @@ Release APK:
 ./gradlew assembleRelease
 ```
 
-Local release signing reads `keystore.properties`. Without signing configuration a local release build is unsigned. The GitHub release workflow uses the `HERASCAN_KEYSTORE_BASE64`, `HERASCAN_STORE_PASSWORD`, `HERASCAN_KEY_ALIAS` and `HERASCAN_KEY_PASSWORD` repository secrets. Use the same release key as existing installations.
+Local release signing reads `keystore.properties`. Release builds require signing configuration and fail without `keystore.properties` or `HERASCAN_RELEASE_KEYSTORE`. The GitHub release workflow uses the `HERASCAN_KEYSTORE_BASE64`, `HERASCAN_STORE_PASSWORD`, `HERASCAN_KEY_ALIAS` and `HERASCAN_KEY_PASSWORD` repository secrets. Use the same release key as existing installations.
 
 ## Known limits
 

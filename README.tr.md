@@ -59,7 +59,7 @@ Her adım — tarama, OCR, geçmiş — cihazda çalışır. Hesap yok, yükleme
 
 Boş durum ve uygulamanın belge yüklü olmayan tek ekranı.
 
-- **Başlık** — logo, `HeraScan` ve çalışan sürüm (`v0.6.1`).
+- **Başlık** — logo, `HeraScan` ve çalışan sürüm (`v0.6.2`).
 - **Boş illüstrasyon** — *"No Documents Scanned Yet"*, altında ipucu: *"Take a photo or pick from gallery"*.
 - **New Scan** — sağ alttaki mavi eylem düğmesi.
 
@@ -139,7 +139,7 @@ Paylaşmadan önce PDF'in okunabildiğini kontrol etmenin en hızlı yolu burada
 
 HeraScan APK olarak dağıtılır:
 
-1. `HeraScan-0.6.1.apk` dosyasını cihaza kopyala.
+1. `HeraScan-0.6.2.apk` dosyasını cihaza kopyala.
 2. İstenirse o kaynaktan kuruluma izin ver.
 3. Uygulamayı aç ve Google Play Hizmetleri tarayıcısıyla bir tarama başlat.
 
@@ -180,7 +180,7 @@ Sürüm APK'sı:
 ./gradlew assembleRelease
 ```
 
-Yerel sürüm imzası `keystore.properties` dosyasından okunur. İmza yapılandırması bulunmadığında yerel sürüm APK’sı imzasız üretilir. GitHub yayın iş akışı `HERASCAN_KEYSTORE_BASE64`, `HERASCAN_STORE_PASSWORD`, `HERASCAN_KEY_ALIAS` ve `HERASCAN_KEY_PASSWORD` depo sırlarını kullanır. Mevcut kurulumlarla aynı yayın anahtarını kullanın.
+Yerel sürüm imzası `keystore.properties` dosyasından okunur. Sürüm derlemeleri imza yapılandırması ister; `keystore.properties` veya `HERASCAN_RELEASE_KEYSTORE` yoksa derleme hata verir. GitHub yayın iş akışı `HERASCAN_KEYSTORE_BASE64`, `HERASCAN_STORE_PASSWORD`, `HERASCAN_KEY_ALIAS` ve `HERASCAN_KEY_PASSWORD` depo sırlarını kullanır. Mevcut kurulumlarla aynı yayın anahtarını kullanın.
 
 ## Bilinen sınırlar
 

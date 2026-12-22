@@ -36,8 +36,8 @@ android {
         applicationId = "com.seninadin.herascan"
         minSdk = 24
         targetSdk = 35
-        versionCode = 15
-        versionName = "0.6.1"
+        versionCode = 16
+        versionName = "0.6.2"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
         vectorDrawables {
@@ -52,6 +52,9 @@ android {
                 storePassword = signingValue("storePassword", "HERASCAN_STORE_PASSWORD")
                 keyAlias = signingValue("keyAlias", "HERASCAN_KEY_ALIAS")
                 keyPassword = signingValue("keyPassword", "HERASCAN_KEY_PASSWORD")
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }
@@ -65,8 +68,6 @@ android {
             )
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
-            } else {
-                logger.warn("No keystore.properties found. Release APKs will be unsigned.")
             }
         }
     }
@@ -137,4 +138,14 @@ dependencies {
     // Paging 3
     implementation("androidx.paging:paging-runtime-ktx:3.3.6")
     implementation("androidx.paging:paging-compose:3.3.6")
+}
+
+tasks.matching { it.name == "assembleRelease" || it.name == "bundleRelease" }.configureEach {
+    doFirst {
+        if (!hasReleaseSigning) {
+            throw GradleException(
+                "Release signing configuration is required (keystore.properties or HERASCAN_RELEASE_KEYSTORE)."
+            )
+        }
+    }
 }

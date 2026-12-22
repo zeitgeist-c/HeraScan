@@ -57,6 +57,24 @@ jobs:
         shell: bash
         run: cp app/build/outputs/apk/release/app-release.apk "HeraScan-${GITHUB_REF_NAME#v}.apk"
 
+      - name: Verify signed release APK
+        shell: bash
+        run: |
+          apk="HeraScan-${GITHUB_REF_NAME#v}.apk"
+          bt="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          sign_out="$("$bt/apksigner" verify --min-sdk-version 23 --verbose --print-certs "$apk")"
+          printf '%s\n' "$sign_out"
+          printf '%s\n' "$sign_out" | grep -q 'Verified using v1 scheme (JAR signing): true'
+          printf '%s\n' "$sign_out" | grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true'
+          printf '%s\n' "$sign_out" | grep -q 'Verified using v3 scheme (APK Signature Scheme v3): true'
+          if printf '%s\n' "$sign_out" | grep -q 'Android Debug'; then
+            echo "ERROR: APK is signed with Android Debug certificate" >&2
+            exit 1
+          fi
+          expected_cert="bc5e8fb1cc297b802d6195dcfac2427da7e435f6dbd992115aa22199b9557e9e"
+          printf '%s\n' "$sign_out" | grep -qi "Signer #1 certificate SHA-256 digest: ${expected_cert}"
+          "$bt/zipalign" -c -P 16 -v 4 "$apk" | tail -n 5
+
       - name: Publish GitHub Release
         uses: softprops/action-gh-release@3bb12739c298aeb8a4eeaf626c5b8d85266b0e65 # v2
         with:

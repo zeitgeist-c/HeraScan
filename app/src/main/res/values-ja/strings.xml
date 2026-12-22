@@ -52,7 +52,7 @@
     <string name="first_page">最初のページ</string>
     <string name="in_app">アプリ内</string>
     <string name="ocr_description">OCRでテキスト抽出 · AI搭載</string>
-    <string name="empty_state_tip">撮影またはギャラリーから選択 · 最大50ページ</string>
+    <string name="empty_state_tip">撮影またはギャラリーから選択</string>
     <string name="rename_document_hint">後で見つけやすい名前を付けてください</string>
     <string name="page_count_format">%1$dページ</string>
     <string name="page_count_badge">%1$dページ</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">PDF を保存しました。</string>
     <string name="pdf_protected_original">保護された PDF、署名付き PDF、またはフォームを含む PDF です。元のファイルを使用します。</string>
     <string name="pdf_ocr_partial">%1$s ページにテキストを追加できませんでした。認識できたテキストを書き出すか、再試行できます。</string>
+    <string name="add_pages">ページを追加</string>
+    <string name="add_pages_short">追加</string>
+    <string name="pages_added_success">%1$dページを追加しました。</string>
+    <string name="append_pages_failed">このドキュメントにページを追加できませんでした。</string>
+    <string name="max_pages_reached">このドキュメントは1000ページの上限に達しました。</string>
+    <string name="long_scan_warning_title">長時間スキャンのご注意</string>
+    <string name="long_scan_warning_body">このドキュメントは%1$dページに達しました。長時間のスキャンや大きなファイルは端末の発熱やストレージ消費が増える場合があります（1ドキュメント最大%2$dページ）。分割して保存し、「ページを追加」で後から続きをスキャンできます。</string>
+    <string name="understood">了解</string>
 </resources>

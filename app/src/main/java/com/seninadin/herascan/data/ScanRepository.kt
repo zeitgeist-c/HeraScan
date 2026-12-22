@@ -43,6 +43,15 @@ class ScanRepository(private val scanHistoryDao: ScanHistoryDao) {
 
     suspend fun rename(id: Long, title: String): Int = scanHistoryDao.renameScan(id, title)
 
+    suspend fun updateScanFiles(
+        id: Long,
+        pdfUri: String?,
+        thumbnailUri: String?,
+        pageUrisJson: String?,
+        pageCount: Int?,
+        dateMillis: Long
+    ): Int = scanHistoryDao.updateScanFiles(id, pdfUri, thumbnailUri, pageUrisJson, pageCount, dateMillis)
+
     suspend fun getOcrPages(scanId: Long): List<ScanOcrPage> = scanHistoryDao.getOcrPages(scanId)
 
     suspend fun saveOcrPage(page: ScanOcrPage): Boolean = scanHistoryDao.saveOcrPage(page)

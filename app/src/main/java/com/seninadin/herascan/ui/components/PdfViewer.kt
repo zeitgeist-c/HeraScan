@@ -12,7 +12,6 @@ import androidx.compose.foundation.gestures.rememberTransformableState
 import androidx.compose.foundation.gestures.transformable
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -190,11 +189,11 @@ fun PdfViewerScreen(
                         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        itemsIndexed(
-                            items = List(pageCount) { it },
-                            key = { index, _ -> index }
-                        ) { index, _ ->
-                            val opened = session ?: return@itemsIndexed
+                        items(
+                            count = pageCount,
+                            key = { it }
+                        ) { index ->
+                            val opened = session ?: return@items
                             PdfPageCard(
                                 session = opened,
                                 pageIndex = index,
@@ -270,11 +269,19 @@ private fun PdfPageCard(
 
     LaunchedEffect(session, pageIndex) {
         try {
-            bitmap = withContext(Dispatchers.IO) { session.render(pageIndex) }
+            val rendered = withContext(Dispatchers.IO) { session.render(pageIndex) }
+            bitmap = rendered
         } catch (e: Exception) {
             if (e is CancellationException) throw e
             Logger.e("PdfViewer", "Unable to render page $pageIndex", e)
             loadError = true
+        }
+    }
+
+    DisposableEffect(session, pageIndex) {
+        onDispose {
+            bitmap?.recycle()
+            bitmap = null
         }
     }
 
@@ -324,7 +331,8 @@ private fun PdfPageCard(
         }
 
         val currentBitmap = bitmap
-        if (currentBitmap != null && !loadError) {
+        val imageBitmap = remember(currentBitmap) { currentBitmap?.asImageBitmap() }
+        if (currentBitmap != null && imageBitmap != null && !loadError) {
             val doubleTap = Modifier.pointerInput(session, pageIndex) {
                 detectTapGestures(
                     onDoubleTap = {
@@ -348,7 +356,7 @@ private fun PdfPageCard(
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface)
             ) {
                 Image(
-                    bitmap = currentBitmap.asImageBitmap(),
+                    bitmap = imageBitmap,
                     contentDescription = contentDescription,
                     modifier = Modifier
                         .fillMaxWidth()

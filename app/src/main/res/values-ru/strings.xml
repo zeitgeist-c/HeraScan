@@ -52,7 +52,7 @@
     <string name="first_page">Первая страница</string>
     <string name="in_app">В приложении</string>
     <string name="ocr_description">Извлечь текст с помощью OCR · на базе ИИ</string>
-    <string name="empty_state_tip">Сфотографируйте или выберите из галереи · До 50 страниц</string>
+    <string name="empty_state_tip">Сфотографируйте или выберите из галереи</string>
     <string name="rename_document_hint">Дайте понятное имя, чтобы легко найти позже</string>
     <string name="page_count_format">Стр.: %1$d</string>
     <string name="page_count_badge">Стр.: %1$d</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">PDF сохранён.</string>
     <string name="pdf_protected_original">Этот PDF защищён, подписан или содержит форму. Используется исходный файл.</string>
     <string name="pdf_ocr_partial">Текст не добавлен на страницы %1$s. Экспортируйте доступный текст или повторите попытку.</string>
+    <string name="add_pages">Добавить страницы</string>
+    <string name="add_pages_short">Добавить</string>
+    <string name="pages_added_success">Добавлено страниц: %1$d.</string>
+    <string name="append_pages_failed">Не удалось добавить страницы в этот документ.</string>
+    <string name="max_pages_reached">Этот документ достиг лимита в 1000 страниц.</string>
+    <string name="long_scan_warning_title">Предупреждение о долгом сканировании</string>
+    <string name="long_scan_warning_body">В этом документе уже %1$d страниц. Длительное сканирование и большие файлы могут вызывать нагрев устройства и занимать много памяти (до %2$d страниц в документе). Вы можете сохранять частями и продолжить позже через «Добавить страницы».</string>
+    <string name="understood">Понятно</string>
 </resources>

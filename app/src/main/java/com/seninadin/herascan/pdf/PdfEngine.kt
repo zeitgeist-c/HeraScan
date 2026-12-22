@@ -9,6 +9,7 @@ import com.tom_roush.pdfbox.android.PDFBoxResourceLoader
 import com.tom_roush.pdfbox.cos.COSName
 import com.tom_roush.pdfbox.cos.COSStream
 import com.tom_roush.pdfbox.io.MemoryUsageSetting
+import com.tom_roush.pdfbox.multipdf.PDFMergerUtility
 import com.tom_roush.pdfbox.pdmodel.PDDocument
 import com.tom_roush.pdfbox.pdmodel.PDPage
 import com.tom_roush.pdfbox.pdmodel.PDPageContentStream
@@ -65,6 +66,26 @@ class PdfEngine(context: Context) {
             require(count in 1..MAX_PAGES) { "Unsupported PDF page count" }
             renderer.openPage(0).use { require(it.width > 0 && it.height > 0) }
             count
+        }
+    }
+
+    /** Merges [first] followed by [second] into [destination] and returns the verified total page count. */
+    suspend fun mergePdfs(first: File, second: File, destination: File): Int = withContext(Dispatchers.IO) {
+        require(first.canonicalFile != destination.canonicalFile && second.canonicalFile != destination.canonicalFile) {
+            "Merge destination must differ from sources"
+        }
+        try {
+            val merger = PDFMergerUtility().apply {
+                destinationFileName = destination.absolutePath
+                addSource(first)
+                addSource(second)
+            }
+            val scratch = MemoryUsageSetting.setupMixed(8L * 1024 * 1024, 512L * 1024 * 1024).setTempDir(app.cacheDir)
+            merger.mergeDocuments(scratch)
+            inspect(destination)
+        } catch (error: Exception) {
+            destination.delete()
+            throw error
         }
     }
 
@@ -396,8 +417,8 @@ class PdfEngine(context: Context) {
     }
 
     companion object {
-        const val MAX_SOURCE_BYTES = 256L * 1024 * 1024
-        const val MAX_PAGES = 300
+        const val MAX_SOURCE_BYTES = 1024L * 1024 * 1024
+        const val MAX_PAGES = 1000
         private const val MAX_DECODE_PIXELS = 16L * 1024 * 1024
         private const val OCR_DIMENSION = 2200
         private const val LIBERATION_SANS = "com/tom_roush/pdfbox/resources/ttf/LiberationSans-Regular.ttf"

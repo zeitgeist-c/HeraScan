@@ -40,6 +40,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.FlowPreview
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.ensureActive
@@ -49,6 +50,8 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.debounce
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -102,6 +105,9 @@ sealed class ScanUiEvent {
 
 private const val TAG = "MainViewModel"
 
+/** Page count threshold after which the user sees a heat/storage notice. */
+const val LONG_SCAN_WARNING_THRESHOLD = 100
+
 /** Separator joining multi-page OCR texts (also written to TXT output). */
 private const val PAGE_SEPARATOR = "\n\n---\n\n"
 
@@ -124,6 +130,9 @@ class MainViewModel(
     val restorePreview = _restorePreview.asStateFlow()
     private val _exportPreview = MutableStateFlow<ExportPreview?>(null)
     val exportPreview = _exportPreview.asStateFlow()
+    private val _longScanWarningPages = MutableStateFlow<Int?>(null)
+    val longScanWarningPages = _longScanWarningPages.asStateFlow()
+    private val warnedDocIds = mutableSetOf<Long>()
 
     private val _searchQuery = MutableStateFlow("")
     val searchQuery = _searchQuery.asStateFlow()
@@ -143,8 +152,10 @@ class MainViewModel(
     val pagedScans: Flow<PagingData<ScanHistory>> = repository.getScansPaged()
         .cachedIn(viewModelScope)
 
-    @OptIn(ExperimentalCoroutinesApi::class)
+    @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
     val searchResults: Flow<PagingData<ScanSearchResult>> = searchQuery
+        .debounce { if (it.isBlank()) 0L else 200L }
+        .distinctUntilChanged()
         .flatMapLatest { value ->
             if (value.isBlank()) kotlinx.coroutines.flow.flowOf(PagingData.empty())
             else repository.searchScansPaged(value)
@@ -173,6 +184,7 @@ class MainViewModel(
         ocrJob?.cancel()
         releaseImportedFiles()
         activeHistoryId = null
+        warnedDocIds.remove(-1L)
         _uiState.value = ScanUiState(
             imageUris = images,
             pdfUri = pdf,
@@ -180,6 +192,209 @@ class MainViewModel(
             documentName = defaultName,
             showRenameDialog = true
         )
+        maybeWarnLongScan(null, images.size)
+    }
+
+    fun dismissLongScanWarning() {
+        _longScanWarningPages.value = null
+    }
+
+    private fun maybeWarnLongScan(docId: Long?, pageCount: Int) {
+        val key = docId ?: -1L
+        if (pageCount >= LONG_SCAN_WARNING_THRESHOLD && warnedDocIds.add(key)) {
+            _longScanWarningPages.value = pageCount
+        }
+    }
+
+    /**
+     * Loads a history document into active state (without opening the PDF viewer)
+     * so the scanner can append pages to it. Returns its current page count.
+     */
+    fun prepareAppendForHistory(scan: ScanHistory): Int {
+        if (_uiState.value.isSaving || _documentWork.value.running) return 0
+        val images = historyPageUris(scan).mapNotNull(::parseStoredUri)
+        val thumbnail = parseStoredUri(scan.thumbnailUri)
+        val pdf = parseStoredUri(scan.pdfUri)
+        if (images.isEmpty() && thumbnail == null && pdf == null) {
+            _uiEvents.tryEmit(ScanUiEvent.ShowToastRes(R.string.operation_failed))
+            return 0
+        }
+        ocrJob?.cancel()
+        releaseImportedFiles()
+        activeHistoryId = scan.id
+        val currentCount = scan.pageCount ?: images.size
+        _uiState.value = ScanUiState(
+            imageUris = images,
+            pdfUri = pdf,
+            thumbnailUri = thumbnail,
+            pageCount = currentCount.takeIf { it > 0 },
+            source = scan.source,
+            documentName = scan.title,
+            showPdfViewer = false
+        )
+        return currentCount
+    }
+
+    /**
+     * Appends newly scanned pages (and merges PDFs when present) to the active document.
+     * For saved history documents, copies new files to private storage, verifies the merge
+     * before committing the Room update, and cleans up temporary/old files safely.
+     */
+    fun appendPagesToActiveScan(newImages: List<Uri>, newPdf: Uri?) {
+        if (newImages.isEmpty() && newPdf == null) return
+        val current = _uiState.value
+        val historyId = activeHistoryId
+        val app = getApplication<Application>()
+        ocrJob?.cancel()
+
+        runDocumentWork(R.string.append_pages_failed) {
+            val currentCount = current.pageCount ?: current.imageUris.size
+            if (historyId == null) {
+                var existingPdfTemp: File? = null
+                var addedPdfTemp: File? = null
+                var mergedPdfTemp: File? = null
+                var keepMerged = false
+                try {
+                    val finalPdfUri: Uri?
+                    val mergedCount: Int?
+                    if (current.pdfUri != null && newPdf != null) {
+                        val first = createDocumentTempFile(app, ".pdf").also { existingPdfTemp = it }
+                        val second = createDocumentTempFile(app, ".pdf").also { addedPdfTemp = it }
+                        val merged = createDocumentTempFile(app, ".pdf").also { mergedPdfTemp = it }
+                        copyPdfToFile(app, current.pdfUri, first)
+                        copyPdfToFile(app, newPdf, second)
+                        mergedCount = pdfEngine.mergePdfs(first, second, merged)
+                        ensureActive()
+                        importedFiles = importedFiles + merged
+                        keepMerged = true
+                        finalPdfUri = Uri.fromFile(merged)
+                    } else if (current.pdfUri == null && newPdf != null) {
+                        val staged = createDocumentTempFile(app, ".pdf").also { addedPdfTemp = it }
+                        copyPdfToFile(app, newPdf, staged)
+                        mergedCount = pdfEngine.inspect(staged)
+                        ensureActive()
+                        importedFiles = importedFiles + staged
+                        keepMerged = true
+                        finalPdfUri = Uri.fromFile(staged)
+                    } else {
+                        finalPdfUri = current.pdfUri
+                        mergedCount = null
+                    }
+                    val combinedImages = current.imageUris + newImages
+                    val combinedCount = mergedCount ?: combinedImages.size.takeIf { it > 0 }
+                    val addedCount = ((combinedCount ?: 0) - currentCount).coerceAtLeast(newImages.size)
+                    _uiState.update {
+                        it.copy(
+                            imageUris = combinedImages,
+                            pdfUri = finalPdfUri,
+                            thumbnailUri = current.thumbnailUri ?: combinedImages.firstOrNull(),
+                            pageCount = combinedCount
+                        )
+                    }
+                    _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.pages_added_success, addedCount))
+                    maybeWarnLongScan(null, combinedCount ?: 0)
+                } finally {
+                    existingPdfTemp?.delete()
+                    if (!keepMerged) {
+                        addedPdfTemp?.delete()
+                        mergedPdfTemp?.delete()
+                    } else if (mergedPdfTemp != null) {
+                        addedPdfTemp?.delete()
+                    }
+                }
+            } else {
+                val copiedUris = mutableListOf<String>()
+                var committed = false
+                var existingPdfTemp: File? = null
+                var addedPdfTemp: File? = null
+                var mergedPdfTemp: File? = null
+                try {
+                    val result = withContext(Dispatchers.IO) {
+                        suspend fun copyPrivate(uri: Uri, folder: String, name: String): String {
+                            ensureActive()
+                            return withContext(NonCancellable) {
+                                val copied = copyUriToPrivateStorage(app, uri, folder, name)
+                                    ?: throw IOException("Unable to copy appended scan into private storage")
+                                copied.toString().also(copiedUris::add)
+                            }
+                        }
+
+                        val safeBase = current.documentName.toSafeFileName("")
+                        val existingImageCount = current.imageUris.size
+                        val copiedNewImages = newImages.mapIndexed { idx, uri ->
+                            copyPrivate(uri, "images", "${safeBase}_p${existingImageCount + idx + 1}.jpg")
+                        }
+
+                        val replacedOldPdf = current.pdfUri?.toString()
+                        var shouldDeleteOldPdf = false
+                        val finalPdfString: String?
+                        val mergedCount: Int?
+
+                        if (current.pdfUri != null && newPdf != null) {
+                            val first = createDocumentTempFile(app, ".pdf").also { existingPdfTemp = it }
+                            val second = createDocumentTempFile(app, ".pdf").also { addedPdfTemp = it }
+                            val merged = createDocumentTempFile(app, ".pdf").also { mergedPdfTemp = it }
+                            copyPdfToFile(app, current.pdfUri, first)
+                            copyPdfToFile(app, newPdf, second)
+                            mergedCount = pdfEngine.mergePdfs(first, second, merged)
+                            finalPdfString = copyPrivate(Uri.fromFile(merged), "pdfs", "$safeBase.pdf")
+                            shouldDeleteOldPdf = true
+                        } else if (current.pdfUri == null && newPdf != null) {
+                            val staged = createDocumentTempFile(app, ".pdf").also { addedPdfTemp = it }
+                            copyPdfToFile(app, newPdf, staged)
+                            mergedCount = pdfEngine.inspect(staged)
+                            finalPdfString = copyPrivate(Uri.fromFile(staged), "pdfs", "$safeBase.pdf")
+                        } else {
+                            finalPdfString = replacedOldPdf
+                            mergedCount = null
+                        }
+
+                        val allPageStrings = current.imageUris.map(Uri::toString) + copiedNewImages
+                        val finalPageCount = mergedCount ?: (currentCount + newImages.size)
+                        val finalThumbnail = current.thumbnailUri?.toString() ?: allPageStrings.firstOrNull()
+
+                        ensureActive()
+                        withContext(NonCancellable) {
+                            val updated = repository.updateScanFiles(
+                                id = historyId,
+                                pdfUri = finalPdfString,
+                                thumbnailUri = finalThumbnail,
+                                pageUrisJson = JSONArray(allPageStrings).toString(),
+                                pageCount = finalPageCount,
+                                dateMillis = System.currentTimeMillis()
+                            )
+                            if (updated <= 0) throw IOException("History record no longer exists")
+                            committed = true
+                            if (shouldDeleteOldPdf && replacedOldPdf != null) {
+                                deletePrivateCopies(app, replacedOldPdf)
+                            }
+                        }
+                        Triple(allPageStrings, finalPdfString, Pair(finalThumbnail, finalPageCount))
+                    }
+
+                    val (allPages, pdfStr, thumbAndCount) = result
+                    val (thumbStr, finalCount) = thumbAndCount
+                    val addedCount = (finalCount - currentCount).coerceAtLeast(newImages.size)
+                    _uiState.update {
+                        it.copy(
+                            imageUris = allPages.mapNotNull(::parseStoredUri),
+                            pdfUri = parseStoredUri(pdfStr),
+                            thumbnailUri = parseStoredUri(thumbStr),
+                            pageCount = finalCount
+                        )
+                    }
+                    _uiEvents.emit(ScanUiEvent.ShowToastRes(R.string.pages_added_success, addedCount))
+                    maybeWarnLongScan(historyId, finalCount)
+                } finally {
+                    existingPdfTemp?.delete()
+                    addedPdfTemp?.delete()
+                    mergedPdfTemp?.delete()
+                    if (!committed) {
+                        deletePrivateCopies(app, *copiedUris.toTypedArray())
+                    }
+                }
+            }
+        }
     }
 
     fun updateDocumentName(name: String) {
@@ -388,6 +603,7 @@ class MainViewModel(
             importedFiles = listOf(pdf, cover)
             keep = true
             activeHistoryId = null
+            warnedDocIds.remove(-1L)
             val title = name?.let { if (it.endsWith(".pdf", true)) it.dropLast(4) else it }
             _uiState.value = ScanUiState(
                 pdfUri = Uri.fromFile(pdf),
@@ -397,6 +613,7 @@ class MainViewModel(
                 documentName = resolveDocumentName(title.orEmpty(), fallbackName),
                 showRenameDialog = true
             )
+            maybeWarnLongScan(null, count)
         } finally {
             if (!keep) {
                 pdf.delete()
@@ -641,6 +858,9 @@ class MainViewModel(
                         getApplication<Application>(),
                         scan.pdfUri, scan.thumbnailUri, *historyPageUris(scan).toTypedArray()
                     )
+                    runCatching {
+                        File(File(getApplication<Application>().cacheDir, "pdf_thumbs"), "thumb_${scan.id}.jpg").delete()
+                    }
                 }
                 if (activeHistoryId == scan.id) {
                     ocrJob?.cancel()

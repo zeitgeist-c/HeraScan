@@ -52,7 +52,7 @@
     <string name="first_page">Pierwsza strona</string>
     <string name="in_app">W aplikacji</string>
     <string name="ocr_description">Wyodrębnij tekst przez OCR · ze wsparciem AI</string>
-    <string name="empty_state_tip">Zrób zdjęcie lub wybierz z galerii · Maks. 50 stron</string>
+    <string name="empty_state_tip">Zrób zdjęcie lub wybierz z galerii</string>
     <string name="rename_document_hint">Nadaj znaczącą nazwę, aby łatwo znaleźć później</string>
     <string name="page_count_format">Liczba stron: %1$d</string>
     <string name="page_count_badge">%1$d stron</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">Zapisano PDF.</string>
     <string name="pdf_protected_original">Ten PDF jest chroniony, podpisany lub zawiera formularz. Zostanie użyty oryginał.</string>
     <string name="pdf_ocr_partial">Nie można dodać tekstu do stron %1$s. Możesz wyeksportować rozpoznany tekst lub spróbować ponownie.</string>
+    <string name="add_pages">Dodaj strony</string>
+    <string name="add_pages_short">Dodaj</string>
+    <string name="pages_added_success">Dodano %1$d str.</string>
+    <string name="append_pages_failed">Nie udało się dodać stron do tego dokumentu.</string>
+    <string name="max_pages_reached">Ten dokument osiągnął limit 1000 stron.</string>
+    <string name="long_scan_warning_title">Informacja o długim skanowaniu</string>
+    <string name="long_scan_warning_body">Ten dokument osiągnął %1$d stron. Długie skanowanie i duże pliki mogą zwiększyć nagrzewanie urządzenia i zużycie pamięci (do %2$d stron na dokument). Możesz zapisywać częściami i kontynuować później przez Dodaj strony.</string>
+    <string name="understood">Rozumiem</string>
 </resources>

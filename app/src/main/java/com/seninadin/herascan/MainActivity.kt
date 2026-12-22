@@ -14,7 +14,10 @@ import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
+import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
+import androidx.compose.foundation.lazy.grid.rememberLazyGridState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
@@ -25,6 +28,7 @@ import androidx.compose.runtime.*
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -38,6 +42,8 @@ import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
 import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import com.seninadin.herascan.data.ScanRepository
 import com.seninadin.herascan.db.HeraScanDatabase
+import com.seninadin.herascan.db.ScanHistory
+import com.seninadin.herascan.pdf.PdfEngine
 import com.seninadin.herascan.ui.components.*
 import com.seninadin.herascan.ui.theme.HeraScanTheme
 import com.seninadin.herascan.utils.AppLanguage
@@ -113,6 +119,7 @@ fun HeraScanApp(incomingPdf: Uri? = null, onPdfConsumed: () -> Unit = {}) {
     val work by viewModel.documentWork.collectAsStateWithLifecycle()
     val restorePreview by viewModel.restorePreview.collectAsStateWithLifecycle()
     val exportPreview by viewModel.exportPreview.collectAsStateWithLifecycle()
+    val longScanWarningPages by viewModel.longScanWarningPages.collectAsStateWithLifecycle()
     val pagingItems = viewModel.pagedScans.collectAsLazyPagingItems()
     val searchItems = viewModel.searchResults.collectAsLazyPagingItems()
 
@@ -120,16 +127,18 @@ fun HeraScanApp(incomingPdf: Uri? = null, onPdfConsumed: () -> Unit = {}) {
     var backupDisclosure by rememberSaveable { mutableStateOf(false) }
     var pdfOptions by rememberSaveable { mutableStateOf(false) }
     var showingExport by rememberSaveable { mutableStateOf(false) }
+    var scanToDelete by remember { mutableStateOf<ScanHistory?>(null) }
+    var scanToRename by remember { mutableStateOf<ScanHistory?>(null) }
 
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val scope      = rememberCoroutineScope()
-    val mainScrollState = rememberScrollState()
-    val historyListState = rememberLazyListState()
+    val gridState  = rememberLazyGridState()
 
     // Language: persisted preference + first-launch step (English when unset).
     var langMenuOpen by remember { mutableStateOf(false) }
     var showLangOnboarding by remember { mutableStateOf(AppLanguage.savedTag(context) == null) }
-    val activeLang = AppLanguage.currentTag(context)
+    val locale = LocalConfiguration.current.locales[0]
+    val activeLang = remember(locale) { AppLanguage.currentTag(context) }
     var pendingLang by rememberSaveable { mutableStateOf(activeLang) }
 
     // Toast events
@@ -150,7 +159,7 @@ fun HeraScanApp(incomingPdf: Uri? = null, onPdfConsumed: () -> Unit = {}) {
     val scannerOptions = remember {
         GmsDocumentScannerOptions.Builder()
             .setGalleryImportAllowed(true)
-            .setPageLimit(50)
+            .setPageLimit(PdfEngine.MAX_PAGES)
             .setResultFormats(
                 GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
                 GmsDocumentScannerOptions.RESULT_FORMAT_PDF
@@ -163,6 +172,7 @@ fun HeraScanApp(incomingPdf: Uri? = null, onPdfConsumed: () -> Unit = {}) {
     val cancelMsg           = stringResource(R.string.scan_cancelled)
     val failMsg = stringResource(R.string.scanner_start_failed)
     var scannerOpen by rememberSaveable { mutableStateOf(false) }
+    var pendingAppend by rememberSaveable { mutableStateOf(false) }
     var isLaunching by remember { mutableStateOf(false) }
     val defaultFileNamePrefix = stringResource(R.string.default_doc_name)
     val importPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
@@ -188,6 +198,8 @@ fun HeraScanApp(incomingPdf: Uri? = null, onPdfConsumed: () -> Unit = {}) {
     val scanLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartIntentSenderForResult()
     ) { result ->
+        val isAppend = pendingAppend
+        pendingAppend = false
         scannerOpen = false
         if (result.resultCode == Activity.RESULT_OK) {
             val scanningResult = GmsDocumentScanningResult.fromActivityResultIntent(result.data)
@@ -195,6 +207,8 @@ fun HeraScanApp(incomingPdf: Uri? = null, onPdfConsumed: () -> Unit = {}) {
             val pdf = scanningResult?.pdf?.uri
             if (images.isEmpty() && pdf == null) {
                 Toast.makeText(context, failMsg, Toast.LENGTH_LONG).show()
+            } else if (isAppend) {
+                viewModel.appendPagesToActiveScan(images, pdf)
             } else {
                 val name = defaultFileNamePrefix + " " + DateFormats.formatScanTimestamp(
                     Date(), context.resources.configuration.locales[0]
@@ -208,17 +222,39 @@ fun HeraScanApp(incomingPdf: Uri? = null, onPdfConsumed: () -> Unit = {}) {
         }
     }
 
-    fun startScan() {
+    fun startScan(append: Boolean = false, existingPageCount: Int = 0) {
         if (activity == null || isLaunching || scannerOpen || uiState.isSaving || work.running) return
+        val limit = if (append) (PdfEngine.MAX_PAGES - existingPageCount).coerceAtLeast(0) else PdfEngine.MAX_PAGES
+        if (limit <= 0) {
+            Toast.makeText(context, context.getString(R.string.max_pages_reached), Toast.LENGTH_LONG).show()
+            return
+        }
+        val activeScanner = if (limit == PdfEngine.MAX_PAGES) {
+            scanner
+        } else {
+            GmsDocumentScanning.getClient(
+                GmsDocumentScannerOptions.Builder()
+                    .setGalleryImportAllowed(true)
+                    .setPageLimit(limit)
+                    .setResultFormats(
+                        GmsDocumentScannerOptions.RESULT_FORMAT_JPEG,
+                        GmsDocumentScannerOptions.RESULT_FORMAT_PDF
+                    )
+                    .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+                    .build()
+            )
+        }
         isLaunching = true
+        pendingAppend = append
         scope.launch {
             try {
-                val intentSender = scanner.getStartScanIntent(activity).await()
+                val intentSender = activeScanner.getStartScanIntent(activity).await()
                 scannerOpen = true
                 scanLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
             } catch (e: Exception) {
                 if (e is CancellationException) throw e
                 scannerOpen = false
+                pendingAppend = false
                 Toast.makeText(context, failMsg, Toast.LENGTH_LONG).show()
             } finally {
                 isLaunching = false
@@ -242,91 +278,17 @@ fun HeraScanApp(incomingPdf: Uri? = null, onPdfConsumed: () -> Unit = {}) {
 
     Scaffold(
         topBar = {
-            CenterAlignedTopAppBar(
-                title = {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        // Logo mark
-                        Surface(
-                            shape = MaterialTheme.shapes.small,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(28.dp)
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Icon(
-                                    imageVector = Icons.Default.DocumentScanner,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        }
-                        Column {
-                            Text(
-                                text = stringResource(R.string.app_name),
-                                fontWeight = FontWeight.SemiBold,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = MaterialTheme.colorScheme.onSurface
-                            )
-                            Text(
-                                text = "v${BuildConfig.VERSION_NAME}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
-                        }
-                    }
-                },
-                colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.surface,
-                ),
-                actions = {
-                    Box {
-                        IconButton(onClick = { toolsOpen = true }, enabled = !work.running && !uiState.isSaving) {
-                            Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.document_tools))
-                        }
-                        DropdownMenu(expanded = toolsOpen, onDismissRequest = { toolsOpen = false }) {
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.pdf_import)) },
-                                onClick = { toolsOpen = false; importPicker.launch(arrayOf("application/pdf")) }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.backup_create)) },
-                                onClick = { toolsOpen = false; backupDisclosure = true }
-                            )
-                            DropdownMenuItem(
-                                text = { Text(stringResource(R.string.backup_restore)) },
-                                onClick = { toolsOpen = false; restorePicker.launch(arrayOf("*/*")) }
-                            )
-                        }
-                    }
-                    IconButton(onClick = { langMenuOpen = true }) {
-                        Icon(
-                            imageVector = Icons.Default.Language,
-                            contentDescription = stringResource(R.string.language_title)
-                        )
-                    }
-                    DropdownMenu(
-                        expanded = langMenuOpen,
-                        onDismissRequest = { langMenuOpen = false }
-                    ) {
-                        AppLanguage.LANGUAGES.forEach { (code, _, label) ->
-                            DropdownMenuItem(
-                                text = {
-                                    Text(
-                                        text = if (code == activeLang) "● $label" else label,
-                                        fontWeight = if (code == activeLang) FontWeight.SemiBold else null
-                                    )
-                                },
-                                onClick = {
-                                    langMenuOpen = false
-                                    if (code != activeLang) AppLanguage.apply(context, code)
-                                }
-                            )
-                        }
-                    }
-                }
+            HeraScanTopBar(
+                toolsEnabled = !work.running && !uiState.isSaving,
+                toolsOpen = toolsOpen,
+                onToolsOpenChange = { toolsOpen = it },
+                onImportPdf = { importPicker.launch(arrayOf("application/pdf")) },
+                onCreateBackup = { backupDisclosure = true },
+                onRestoreBackup = { restorePicker.launch(arrayOf("*/*")) },
+                langMenuOpen = langMenuOpen,
+                onLangMenuOpenChange = { langMenuOpen = it },
+                activeLang = activeLang,
+                onSelectLanguage = { code -> AppLanguage.apply(context, code) }
             )
         },
         floatingActionButton = {
@@ -351,51 +313,109 @@ fun HeraScanApp(incomingPdf: Uri? = null, onPdfConsumed: () -> Unit = {}) {
         },
         containerColor = MaterialTheme.colorScheme.background
     ) { paddingValues ->
-        Column(
+        val hasActiveScan = uiState.imageUris.isNotEmpty() || uiState.pdfUri != null || uiState.thumbnailUri != null
+        val showHistory = searchQuery.isBlank() &&
+            (pagingItems.itemCount > 0 || pagingItems.loadState.refresh !is LoadState.NotLoading)
+
+        LazyVerticalGrid(
+            columns = GridCells.Fixed(3),
+            state = gridState,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(paddingValues)
-                .padding(horizontal = 16.dp)
-                .verticalScroll(mainScrollState),
-            horizontalAlignment = Alignment.CenterHorizontally
+                .padding(paddingValues),
+            contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 12.dp, bottom = 96.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Spacer(Modifier.height(16.dp))
-            DocumentSearchField(searchQuery, viewModel::searchDocuments)
-            Spacer(Modifier.height(12.dp))
+            item(
+                key = "search_field",
+                span = { GridItemSpan(maxLineSpan) },
+                contentType = "search_field"
+            ) {
+                DocumentSearchField(searchQuery, viewModel::searchDocuments)
+            }
 
-            // Main content
             if (searchQuery.isNotBlank()) {
-                DocumentSearchResults(searchItems) { hit ->
+                documentSearchResultItems(searchItems) { hit ->
                     viewModel.searchDocuments("")
                     viewModel.openScanFromHistory(hit.scan, hit.pageIndex ?: 0)
                 }
-            } else if (uiState.imageUris.isNotEmpty() || uiState.pdfUri != null || uiState.thumbnailUri != null) {
-                ActiveScanSection(uiState, viewModel, context, scope, onExport = { pdfOptions = true })
-            } else if (pagingItems.itemCount == 0 && pagingItems.loadState.refresh is LoadState.NotLoading) {
-                EmptyStateSection(onNewScan = { startScan() })
-            }
-
-            // History
-            if (searchQuery.isBlank() && (pagingItems.itemCount > 0 || pagingItems.loadState.refresh !is LoadState.NotLoading)) {
-                Spacer(Modifier.height(28.dp))
-                HorizontalDivider(
-                    color = MaterialTheme.colorScheme.outlineVariant,
-                    thickness = 1.dp,
-                    modifier = Modifier.fillMaxWidth()
-                )
-                Spacer(Modifier.height(20.dp))
-                HistorySection(
-                    pagingItems = pagingItems,
-                    listState = historyListState,
-                    onScanClick = { viewModel.openScanFromHistory(it) },
-                    onDelete = { viewModel.deleteScan(it) },
-                    onRename = { scan, title -> viewModel.renameScan(scan, title) }
-                )
-                Spacer(Modifier.height(80.dp))
             } else {
-                Spacer(Modifier.height(80.dp))
+                if (hasActiveScan) {
+                    item(
+                        key = "active_scan",
+                        span = { GridItemSpan(maxLineSpan) },
+                        contentType = "active_scan"
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth()) {
+                            ActiveScanSection(
+                                uiState = uiState,
+                                viewModel = viewModel,
+                                context = context,
+                                scope = scope,
+                                onExport = { pdfOptions = true },
+                                onAppendPages = {
+                                    startScan(
+                                        append = true,
+                                        existingPageCount = uiState.pageCount ?: uiState.imageUris.size
+                                    )
+                                }
+                            )
+                        }
+                    }
+                } else if (pagingItems.itemCount == 0 && pagingItems.loadState.refresh is LoadState.NotLoading) {
+                    item(
+                        key = "empty_state",
+                        span = { GridItemSpan(maxLineSpan) },
+                        contentType = "empty_state"
+                    ) {
+                        EmptyStateSection(onNewScan = { startScan() })
+                    }
+                }
+
+                if (showHistory) {
+                    if (hasActiveScan) {
+                        item(
+                            key = "history_divider",
+                            span = { GridItemSpan(maxLineSpan) },
+                            contentType = "divider"
+                        ) {
+                            HorizontalDivider(
+                                color = MaterialTheme.colorScheme.outlineVariant,
+                                thickness = 1.dp,
+                                modifier = Modifier.padding(top = 8.dp)
+                            )
+                        }
+                    }
+                    historyGridItems(
+                        pagingItems = pagingItems,
+                        locale = locale,
+                        onScanClick = { viewModel.openScanFromHistory(it) },
+                        onAppendClick = { scan ->
+                            val count = viewModel.prepareAppendForHistory(scan)
+                            startScan(append = true, existingPageCount = count)
+                        },
+                        onDeleteClick = { scanToDelete = it },
+                        onRenameClick = { scanToRename = it }
+                    )
+                }
             }
         }
+
+        HistoryDialogs(
+            scanToDelete = scanToDelete,
+            scanToRename = scanToRename,
+            onDismissDelete = { scanToDelete = null },
+            onConfirmDelete = { scan ->
+                viewModel.deleteScan(scan)
+                scanToDelete = null
+            },
+            onDismissRename = { scanToRename = null },
+            onConfirmRename = { scan, title ->
+                viewModel.renameScan(scan, title)
+                scanToRename = null
+            }
+        )
 
         // First-launch language step: ask with the English default when unset.
         if (showLangOnboarding) {
@@ -488,6 +508,112 @@ fun HeraScanApp(incomingPdf: Uri? = null, onPdfConsumed: () -> Unit = {}) {
                 onPrepare = { options -> pdfOptions = false; viewModel.preparePdfExport(options) },
                 onDismiss = { pdfOptions = false }
             )
+            longScanWarningPages != null && !uiState.showRenameDialog -> LongScanWarningDialog(
+                pageCount = checkNotNull(longScanWarningPages),
+                maxPages = PdfEngine.MAX_PAGES,
+                onDismiss = viewModel::dismissLongScanWarning
+            )
         }
     }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun HeraScanTopBar(
+    toolsEnabled: Boolean,
+    toolsOpen: Boolean,
+    onToolsOpenChange: (Boolean) -> Unit,
+    onImportPdf: () -> Unit,
+    onCreateBackup: () -> Unit,
+    onRestoreBackup: () -> Unit,
+    langMenuOpen: Boolean,
+    onLangMenuOpenChange: (Boolean) -> Unit,
+    activeLang: String,
+    onSelectLanguage: (String) -> Unit
+) {
+    CenterAlignedTopAppBar(
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Surface(
+                    shape = MaterialTheme.shapes.small,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(28.dp)
+                ) {
+                    Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                        Icon(
+                            imageVector = Icons.Default.DocumentScanner,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onPrimary,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                }
+                Column {
+                    Text(
+                        text = stringResource(R.string.app_name),
+                        fontWeight = FontWeight.SemiBold,
+                        style = MaterialTheme.typography.titleMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "v${BuildConfig.VERSION_NAME}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        },
+        colors = TopAppBarDefaults.centerAlignedTopAppBarColors(
+            containerColor = MaterialTheme.colorScheme.surface,
+        ),
+        actions = {
+            Box {
+                IconButton(onClick = { onToolsOpenChange(true) }, enabled = toolsEnabled) {
+                    Icon(Icons.Default.MoreVert, contentDescription = stringResource(R.string.document_tools))
+                }
+                DropdownMenu(expanded = toolsOpen, onDismissRequest = { onToolsOpenChange(false) }) {
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.pdf_import)) },
+                        onClick = { onToolsOpenChange(false); onImportPdf() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.backup_create)) },
+                        onClick = { onToolsOpenChange(false); onCreateBackup() }
+                    )
+                    DropdownMenuItem(
+                        text = { Text(stringResource(R.string.backup_restore)) },
+                        onClick = { onToolsOpenChange(false); onRestoreBackup() }
+                    )
+                }
+            }
+            IconButton(onClick = { onLangMenuOpenChange(true) }) {
+                Icon(
+                    imageVector = Icons.Default.Language,
+                    contentDescription = stringResource(R.string.language_title)
+                )
+            }
+            DropdownMenu(
+                expanded = langMenuOpen,
+                onDismissRequest = { onLangMenuOpenChange(false) }
+            ) {
+                AppLanguage.LANGUAGES.forEach { (code, _, label) ->
+                    DropdownMenuItem(
+                        text = {
+                            Text(
+                                text = if (code == activeLang) "● $label" else label,
+                                fontWeight = if (code == activeLang) FontWeight.SemiBold else null
+                            )
+                        },
+                        onClick = {
+                            onLangMenuOpenChange(false)
+                            if (code != activeLang) onSelectLanguage(code)
+                        }
+                    )
+                }
+            }
+        }
+    )
 }

@@ -52,7 +52,7 @@
     <string name="first_page">第一页</string>
     <string name="in_app">应用内</string>
     <string name="ocr_description">使用 OCR 提取文字 · AI 驱动</string>
-    <string name="empty_state_tip">拍照或从相册选择 · 最多 50 页</string>
+    <string name="empty_state_tip">拍照或从相册选择</string>
     <string name="rename_document_hint">取一个有意义的名称，方便以后查找</string>
     <string name="page_count_format">共 %1$d 页</string>
     <string name="page_count_badge">共 %1$d 页</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">PDF 已保存。</string>
     <string name="pdf_protected_original">此 PDF 受保护、已签名或包含表单。将使用原始文件。</string>
     <string name="pdf_ocr_partial">无法向第 %1$s 页添加文字。可导出已有文字或重试。</string>
+    <string name="add_pages">添加页面</string>
+    <string name="add_pages_short">添加</string>
+    <string name="pages_added_success">已添加 %1$d 页。</string>
+    <string name="append_pages_failed">无法向此文档添加页面。</string>
+    <string name="max_pages_reached">此文档已达到 1000 页上限。</string>
+    <string name="long_scan_warning_title">长时间扫描提示</string>
+    <string name="long_scan_warning_body">此文档已达到 %1$d 页。长时间扫描和较大文件可能会导致设备发热并占用更多存储空间（每个文档最多 %2$d 页）。您可以分段保存，之后通过“添加页面”继续扫描。</string>
+    <string name="understood">知道了</string>
 </resources>

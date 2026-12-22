@@ -35,8 +35,8 @@ Every step — scanning, OCR, history — runs on the device. There is no accoun
 
 | Capability | Detail |
 |---|---|
-| **Document scanner** | ML Kit Document Scanner, FULL mode, gallery import, 50-page limit per scan |
-| **Outputs** | JPEG per page and a combined PDF |
+| **Document scanner** | ML Kit Document Scanner, FULL mode, gallery import, up to 1,000 pages per document with append support |
+| **Outputs** | JPEG per page and a combined PDF (up to 1,000 pages / 1 GB) |
 | **Offline OCR** | on-device Latin text recognition, with page-level results saved in history |
 | **PDF viewer** | in-app paging through the scanned PDF |
 | **Save and share** | PDF and OCR text to `Documents/HeraScan`, share via FileProvider |
@@ -59,8 +59,8 @@ Every step — scanning, OCR, history — runs on the device. There is no accoun
 
 The empty state, and the app's only screen with no document loaded.
 
-- **Header** — logo, `HeraScan`, and the running version (`v0.6.0`).
-- **Empty illustration** — *"No Documents Scanned Yet"*, then the hint *"Take a photo or pick from gallery · Up to 50 pages"*.
+- **Header** — logo, `HeraScan`, and the running version (`v0.6.1`).
+- **Empty illustration** — *"No Documents Scanned Yet"*, then the hint *"Take a photo or pick from gallery"*.
 - **New Scan** — the blue action button, bottom right.
 
 Tapping either the illustration or **New Scan** hands off to ML Kit's scanner. There is no in-app camera preview to learn: the system UI does the capture, cropping and filtering.
@@ -117,7 +117,7 @@ The home screen once documents exist.
 
 - **SCAN HISTORY** — a paged grid of scans, newest first, page size 20.
 - Each tile shows the first-page thumbnail, the document name and the date (`27 Oct 2026`).
-- **Long-press or the delete affordance** removes an entry after confirmation.
+- **Long-press or the overflow menu** lets you add pages, rename, or delete an entry after confirmation.
 
 History is a Room table plus Paging 3, so a long archive stays cheap to scroll: it does not load every row to render the first screen.
 
@@ -139,7 +139,7 @@ Opening a scan here is the fastest check that the PDF is readable before sharing
 
 HeraScan ships as an APK:
 
-1. Copy `HeraScan-0.6.0.apk` to the device.
+1. Copy `HeraScan-0.6.1.apk` to the device.
 2. Allow installation from that source when prompted.
 3. Open the app and start a scan through the Google Play services scanner.
 

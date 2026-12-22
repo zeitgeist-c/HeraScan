@@ -20,6 +20,26 @@ interface ScanHistoryDao {
     @Query("UPDATE scan_history SET title = :title WHERE id = :id")
     suspend fun renameRecord(id: Long, title: String): Int
 
+    @Query(
+        """
+        UPDATE scan_history
+        SET pdfUri = :pdfUri,
+            thumbnailUri = :thumbnailUri,
+            pageUrisJson = :pageUrisJson,
+            pageCount = :pageCount,
+            dateMillis = :dateMillis
+        WHERE id = :id
+        """
+    )
+    suspend fun updateScanFiles(
+        id: Long,
+        pdfUri: String?,
+        thumbnailUri: String?,
+        pageUrisJson: String?,
+        pageCount: Int?,
+        dateMillis: Long
+    ): Int
+
     @Query("SELECT * FROM scan_history ORDER BY dateMillis DESC, id DESC")
     fun getScansPagingSource(): PagingSource<Int, ScanHistory>
 

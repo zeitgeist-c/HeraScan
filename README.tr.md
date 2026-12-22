@@ -35,8 +35,8 @@ Her adım — tarama, OCR, geçmiş — cihazda çalışır. Hesap yok, yükleme
 
 | Yetenek | Ayrıntı |
 |---|---|
-| **Belge tarayıcı** | ML Kit Document Scanner, FULL modu, galeriden içe aktarma, tarama başına 50 sayfa sınırı |
-| **Çıktılar** | sayfa başına JPEG ve birleşik PDF |
+| **Belge tarayıcı** | ML Kit Document Scanner, FULL modu, galeriden içe aktarma, sayfa eklemeyle belge başına 1.000 sayfaya kadar |
+| **Çıktılar** | sayfa başına JPEG ve birleşik PDF (1.000 sayfa / 1 GB sınırına kadar) |
 | **Çevrimdışı OCR** | cihaz üzerinde Latin metin tanıma, sayfa bazında sonuçlar geçmişe kaydedilir |
 | **PDF görüntüleyici** | taranan PDF içinde uygulama içi sayfalama |
 | **Kaydet ve paylaş** | PDF ve OCR metni `Documents/HeraScan` altına, FileProvider ile paylaşım |
@@ -59,8 +59,8 @@ Her adım — tarama, OCR, geçmiş — cihazda çalışır. Hesap yok, yükleme
 
 Boş durum ve uygulamanın belge yüklü olmayan tek ekranı.
 
-- **Başlık** — logo, `HeraScan` ve çalışan sürüm (`v0.6.0`).
-- **Boş illüstrasyon** — *"No Documents Scanned Yet"*, altında ipucu: *"Take a photo or pick from gallery · Up to 50 pages"*.
+- **Başlık** — logo, `HeraScan` ve çalışan sürüm (`v0.6.1`).
+- **Boş illüstrasyon** — *"No Documents Scanned Yet"*, altında ipucu: *"Take a photo or pick from gallery"*.
 - **New Scan** — sağ alttaki mavi eylem düğmesi.
 
 İllüstrasyona veya **New Scan**'e dokunmak ML Kit tarayıcısına devreder. Öğrenilecek bir uygulama içi kamera önizlemesi yok: yakalama, kırpma ve filtreleme sistem arayüzünde yapılır.
@@ -117,7 +117,7 @@ Belgeler oluştuktan sonraki ana ekran.
 
 - **SCAN HISTORY** — sayfalanmış ızgara, en yenisi önce, sayfa boyu 20.
 - Her karo ilk sayfanın küçük resmini, belge adını ve tarihini (`27 Oct 2026`) gösterir.
-- **Uzun basma veya silme öğesi** onaydan sonra kaydı kaldırır.
+- **Uzun basma veya üç nokta menüsü** üzerinden sayfa ekleme, yeniden adlandırma veya onay sonrası silme yapılır.
 
 Geçmiş bir Room tablosu ve Paging 3'tür; uzun bir arşiv bile kaydırırken ucuz kalır, ilk ekranı çizmek için bütün satırları yüklemez.
 
@@ -139,7 +139,7 @@ Paylaşmadan önce PDF'in okunabildiğini kontrol etmenin en hızlı yolu burada
 
 HeraScan APK olarak dağıtılır:
 
-1. `HeraScan-0.6.0.apk` dosyasını cihaza kopyala.
+1. `HeraScan-0.6.1.apk` dosyasını cihaza kopyala.
 2. İstenirse o kaynaktan kuruluma izin ver.
 3. Uygulamayı aç ve Google Play Hizmetleri tarayıcısıyla bir tarama başlat.
 

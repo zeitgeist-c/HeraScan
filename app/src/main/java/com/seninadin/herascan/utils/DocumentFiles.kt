@@ -15,7 +15,7 @@ import java.io.File
 import java.io.IOException
 import kotlin.math.roundToInt
 
-private const val MAX_PDF_BYTES = 256L * 1024 * 1024
+private const val MAX_PDF_BYTES = 1024L * 1024 * 1024
 private const val WORKING_FOLDER = "document_work"
 
 internal suspend fun cleanStaleDocumentWork(context: Context) = withContext(Dispatchers.IO) {

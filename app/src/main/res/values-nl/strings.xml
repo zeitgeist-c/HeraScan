@@ -52,7 +52,7 @@
     <string name="first_page">Eerste pagina</string>
     <string name="in_app">In de app</string>
     <string name="ocr_description">Tekst herkennen met OCR · AI-ondersteund</string>
-    <string name="empty_state_tip">Maak een foto of kies uit de galerij · Maximaal 50 pagina’s</string>
+    <string name="empty_state_tip">Maak een foto of kies uit de galerij</string>
     <string name="rename_document_hint">Geef een duidelijke naam om het later makkelijk terug te vinden</string>
     <string name="page_count_format">%1$d pagina’s</string>
     <string name="page_count_badge">%1$d pagina’s</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">Pdf opgeslagen.</string>
     <string name="pdf_protected_original">Deze pdf is beveiligd, ondertekend of bevat een formulier. Het oorspronkelijke bestand wordt gebruikt.</string>
     <string name="pdf_ocr_partial">Er kon geen tekst worden toegevoegd aan pagina’s %1$s. Exporteer beschikbare tekst of probeer het opnieuw.</string>
+    <string name="add_pages">Pagina’s toevoegen</string>
+    <string name="add_pages_short">Toevoegen</string>
+    <string name="pages_added_success">%1$d pagina(’s) toegevoegd.</string>
+    <string name="append_pages_failed">Kan geen pagina’s aan dit document toevoegen.</string>
+    <string name="max_pages_reached">Dit document heeft de limiet van 1000 pagina’s bereikt.</string>
+    <string name="long_scan_warning_title">Melding bij lang scannen</string>
+    <string name="long_scan_warning_body">Dit document heeft %1$d pagina’s bereikt. Langdurig scannen en grote bestanden kunnen extra warmte en opslaggebruik veroorzaken (maximaal %2$d pagina’s per document). U kunt in delen opslaan en later verdergaan via Pagina’s toevoegen.</string>
+    <string name="understood">Begrepen</string>
 </resources>

@@ -76,7 +76,7 @@ private fun PageThumbnail(
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
             ) {
                 AsyncImage(
-                    model = rememberScanImageRequest(uri, 144, 200),
+                    model = rememberScanImageRequest(uri, 180, 250),
                     contentDescription = stringResource(R.string.scanned_page, index + 1),
                     contentScale = ContentScale.Crop,
                     modifier = Modifier.fillMaxSize()
@@ -362,7 +362,8 @@ fun ActiveScanSection(
     viewModel: MainViewModel,
     context: Context,
     scope: CoroutineScope,
-    onExport: () -> Unit
+    onExport: () -> Unit,
+    onAppendPages: () -> Unit
 ) {
     val pages = uiState.pageCount ?: uiState.imageUris.size
     val thumbnails = uiState.imageUris.ifEmpty { listOfNotNull(uiState.thumbnailUri) }
@@ -393,7 +394,7 @@ fun ActiveScanSection(
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
+                    modifier = Modifier.weight(1f)
                 )
                 if (pages > 0) {
                     Spacer(Modifier.width(8.dp))
@@ -410,6 +411,32 @@ fun ActiveScanSection(
                         )
                     }
                 }
+                Spacer(Modifier.width(6.dp))
+                Surface(
+                    onClick = onAppendPages,
+                    shape = MaterialTheme.shapes.extraLarge,
+                    color = MaterialTheme.colorScheme.primary.copy(alpha = 0.14f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = stringResource(R.string.add_pages),
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = stringResource(R.string.add_pages_short),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
 
             // Page thumbnails
@@ -418,7 +445,10 @@ fun ActiveScanSection(
                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                itemsIndexed(thumbnails) { index, uri ->
+                itemsIndexed(
+                    items = thumbnails,
+                    key = { index, uri -> "${index}_$uri" }
+                ) { index, uri ->
                     PageThumbnail(
                         uri = uri,
                         index = index,

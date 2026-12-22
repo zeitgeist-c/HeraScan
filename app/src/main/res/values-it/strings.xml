@@ -52,7 +52,7 @@
     <string name="first_page">Prima pagina</string>
     <string name="in_app">Nell’app</string>
     <string name="ocr_description">Estrai testo con OCR · con IA</string>
-    <string name="empty_state_tip">Scatta una foto o scegli dalla galleria · Fino a 50 pagine</string>
+    <string name="empty_state_tip">Scatta una foto o scegli dalla galleria</string>
     <string name="rename_document_hint">Dagli un nome significativo per ritrovarlo facilmente</string>
     <string name="page_count_format">%1$d pagine</string>
     <string name="page_count_badge">%1$d pagine</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">PDF salvato.</string>
     <string name="pdf_protected_original">Questo PDF è protetto, firmato o contiene un modulo. Verrà utilizzato il file originale.</string>
     <string name="pdf_ocr_partial">Impossibile aggiungere il testo alle pagine %1$s. Puoi esportare il testo disponibile o riprovare.</string>
+    <string name="add_pages">Aggiungi pagine</string>
+    <string name="add_pages_short">Aggiungi</string>
+    <string name="pages_added_success">%1$d pagina/e aggiunta/e.</string>
+    <string name="append_pages_failed">Impossibile aggiungere pagine a questo documento.</string>
+    <string name="max_pages_reached">Questo documento ha raggiunto il limite di 1000 pagine.</string>
+    <string name="long_scan_warning_title">Avviso scansione prolungata</string>
+    <string name="long_scan_warning_body">Questo documento ha raggiunto %1$d pagine. La scansione prolungata e i file di grandi dimensioni possono aumentare il calore del dispositivo e lo spazio utilizzato (fino a %2$d pagine per documento). Puoi salvare a parti e continuare in seguito con Aggiungi pagine.</string>
+    <string name="understood">Capito</string>
 </resources>

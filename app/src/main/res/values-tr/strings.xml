@@ -54,7 +54,7 @@
     <string name="first_page">İlk sayfa</string>
     <string name="in_app">Uygulama içi</string>
     <string name="ocr_description">OCR ile metin çıkar · yapay zeka destekli</string>
-    <string name="empty_state_tip">Kameradan çekim veya galeriden seçim yapabilirsiniz · En fazla 50 sayfa</string>
+    <string name="empty_state_tip">Kameradan çekim veya galeriden seçim yapabilirsiniz</string>
     <string name="rename_document_hint">Geçmişte kolayca bulabilmek için anlamlı bir ad verin</string>
     <string name="page_count_format">%1$d sayfa</string>
     <string name="page_count_badge">%1$d Sayfa</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">PDF kaydedildi.</string>
     <string name="pdf_protected_original">Bu PDF korumalı, imzalı veya form içeriyor. Çıktıda özgün dosya kullanılır.</string>
     <string name="pdf_ocr_partial">%1$s numaralı sayfalara metin katmanı eklenemedi. Mevcut metni dışa aktarabilir veya yeniden deneyebilirsiniz.</string>
+    <string name="add_pages">Sayfa Ekle</string>
+    <string name="add_pages_short">Ekle</string>
+    <string name="pages_added_success">%1$d sayfa eklendi.</string>
+    <string name="append_pages_failed">Belgeye sayfa eklenemedi.</string>
+    <string name="max_pages_reached">Bu belge 1000 sayfa sınırına ulaştı.</string>
+    <string name="long_scan_warning_title">Uzun Süreli Tarama Uyarısı</string>
+    <string name="long_scan_warning_body">Bu belge %1$d sayfaya ulaştı. Uzun süreli tarama ve büyük dosyalar cihazınızda ısınma ve depolama alanı tüketimi oluşturabilir (belge başına en fazla %2$d sayfa). Parça parça kaydedip Sayfa Ekle ile devam edebilirsiniz.</string>
+    <string name="understood">Anladım</string>
 </resources>

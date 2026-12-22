@@ -54,7 +54,7 @@
     <string name="first_page">First page</string>
     <string name="in_app">In-app</string>
     <string name="ocr_description">Extract text with OCR · AI-powered</string>
-    <string name="empty_state_tip">Take a photo or pick from gallery · Up to 50 pages</string>
+    <string name="empty_state_tip">Take a photo or pick from gallery</string>
     <string name="rename_document_hint">Give it a meaningful name to find it easily later</string>
     <string name="page_count_format">%1$d pages</string>
     <string name="page_count_badge">%1$d Pages</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">PDF saved.</string>
     <string name="pdf_protected_original">This PDF is protected, signed, or contains a form. The output uses the original file.</string>
     <string name="pdf_ocr_partial">No text layer could be added to pages %1$s. You can export the available text or retry.</string>
+    <string name="add_pages">Add Pages</string>
+    <string name="add_pages_short">Add</string>
+    <string name="pages_added_success">%1$d page(s) added.</string>
+    <string name="append_pages_failed">Could not add pages to this document.</string>
+    <string name="max_pages_reached">This document has reached the 1000-page limit.</string>
+    <string name="long_scan_warning_title">Long Scan Notice</string>
+    <string name="long_scan_warning_body">This document has reached %1$d pages. Extended scanning and large files may increase device heat and storage usage (up to %2$d pages per document). You can save in parts and continue later with Add Pages.</string>
+    <string name="understood">Got it</string>
 </resources>

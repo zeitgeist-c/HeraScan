@@ -26,8 +26,8 @@ import java.util.concurrent.TimeUnit
 private const val TEMP_FILE_MAX_AGE_HOURS = 24L
 private const val TAG = "FileUtils"
 
-/** Upper bound for a copied share source (100 MB). */
-private const val SHARE_SOURCE_MAX_BYTES = 100L * 1024 * 1024
+/** Upper bound for a copied share source (1 GB). */
+private const val SHARE_SOURCE_MAX_BYTES = 1024L * 1024 * 1024
 
 /**
  * Resolves the empty document name in one place (DB title ↔ file name contract).

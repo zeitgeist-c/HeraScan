@@ -52,7 +52,7 @@
     <string name="first_page">Erste Seite</string>
     <string name="in_app">In der App</string>
     <string name="ocr_description">Text per OCR extrahieren · KI-gestützt</string>
-    <string name="empty_state_tip">Foto aufnehmen oder aus Galerie wählen · Bis zu 50 Seiten</string>
+    <string name="empty_state_tip">Foto aufnehmen oder aus Galerie wählen</string>
     <string name="rename_document_hint">Geben Sie einen aussagekräftigen Namen, um es später leicht zu finden</string>
     <string name="page_count_format">%1$d Seiten</string>
     <string name="page_count_badge">%1$d Seiten</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">PDF gespeichert.</string>
     <string name="pdf_protected_original">Diese PDF ist geschützt, signiert oder enthält ein Formular. Die Originaldatei wird verwendet.</string>
     <string name="pdf_ocr_partial">Für die Seiten %1$s konnte keine Textebene hinzugefügt werden. Sie können den vorhandenen Text exportieren oder es erneut versuchen.</string>
+    <string name="add_pages">Seiten hinzufügen</string>
+    <string name="add_pages_short">Hinzufügen</string>
+    <string name="pages_added_success">%1$d Seite(n) hinzugefügt.</string>
+    <string name="append_pages_failed">Seiten konnten diesem Dokument nicht hinzugefügt werden.</string>
+    <string name="max_pages_reached">Dieses Dokument hat das Limit von 1000 Seiten erreicht.</string>
+    <string name="long_scan_warning_title">Hinweis zum langen Scannen</string>
+    <string name="long_scan_warning_body">Dieses Dokument hat %1$d Seiten erreicht. Langes Scannen und große Dateien können Gerätewärme und Speicherverbrauch erhöhen (bis zu %2$d Seiten pro Dokument). Sie können in Teilen speichern und später über Seiten hinzufügen fortfahren.</string>
+    <string name="understood">Verstanden</string>
 </resources>

@@ -52,7 +52,7 @@
     <string name="first_page">Primeira página</string>
     <string name="in_app">No app</string>
     <string name="ocr_description">Extrair texto com OCR · com IA</string>
-    <string name="empty_state_tip">Tire uma foto ou escolha da galeria · Até 50 páginas</string>
+    <string name="empty_state_tip">Tire uma foto ou escolha da galeria</string>
     <string name="rename_document_hint">Dê um nome significativo para encontrá-lo depois</string>
     <string name="page_count_format">%1$d páginas</string>
     <string name="page_count_badge">%1$d páginas</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">PDF salvo.</string>
     <string name="pdf_protected_original">Este PDF está protegido, assinado ou contém um formulário. O arquivo original será usado.</string>
     <string name="pdf_ocr_partial">Não foi possível adicionar texto às páginas %1$s. Exporte o texto disponível ou tente novamente.</string>
+    <string name="add_pages">Adicionar páginas</string>
+    <string name="add_pages_short">Adicionar</string>
+    <string name="pages_added_success">%1$d página(s) adicionada(s).</string>
+    <string name="append_pages_failed">Não foi possível adicionar páginas a este documento.</string>
+    <string name="max_pages_reached">Este documento atingiu o limite de 1000 páginas.</string>
+    <string name="long_scan_warning_title">Aviso de digitalização longa</string>
+    <string name="long_scan_warning_body">Este documento atingiu %1$d páginas. Digitalizações longas e arquivos grandes podem aumentar o aquecimento do aparelho e o uso de armazenamento (até %2$d páginas por documento). Você pode salvar em partes e continuar depois com Adicionar páginas.</string>
+    <string name="understood">Entendi</string>
 </resources>

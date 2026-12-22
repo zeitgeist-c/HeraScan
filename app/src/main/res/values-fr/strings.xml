@@ -52,7 +52,7 @@
     <string name="first_page">Première page</string>
     <string name="in_app">Dans l’application</string>
     <string name="ocr_description">Extraire le texte par OCR · assisté par IA</string>
-    <string name="empty_state_tip">Prenez une photo ou choisissez depuis la galerie · Jusqu’à 50 pages</string>
+    <string name="empty_state_tip">Prenez une photo ou choisissez depuis la galerie</string>
     <string name="rename_document_hint">Donnez-lui un nom explicite pour le retrouver facilement</string>
     <string name="page_count_format">%1$d pages</string>
     <string name="page_count_badge">%1$d pages</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">PDF enregistré.</string>
     <string name="pdf_protected_original">Ce PDF est protégé, signé ou contient un formulaire. Le fichier original sera utilisé.</string>
     <string name="pdf_ocr_partial">Impossible d’ajouter le texte aux pages %1$s. Vous pouvez exporter le texte disponible ou réessayer.</string>
+    <string name="add_pages">Ajouter des pages</string>
+    <string name="add_pages_short">Ajouter</string>
+    <string name="pages_added_success">%1$d page(s) ajoutée(s).</string>
+    <string name="append_pages_failed">Impossible d’ajouter des pages à ce document.</string>
+    <string name="max_pages_reached">Ce document a atteint la limite de 1000 pages.</string>
+    <string name="long_scan_warning_title">Avis de numérisation longue</string>
+    <string name="long_scan_warning_body">Ce document a atteint %1$d pages. Une numérisation prolongée et des fichiers volumineux peuvent augmenter la chaleur de l’appareil et l’espace utilisé (jusqu’à %2$d pages par document). Vous pouvez enregistrer par parties et continuer plus tard avec Ajouter des pages.</string>
+    <string name="understood">Compris</string>
 </resources>

@@ -52,7 +52,7 @@
     <string name="first_page">첫 페이지</string>
     <string name="in_app">앱 내</string>
     <string name="ocr_description">OCR로 텍스트 추출 · AI 지원</string>
-    <string name="empty_state_tip">사진 촬영 또는 갤러리에서 선택 · 최대 50페이지</string>
+    <string name="empty_state_tip">사진 촬영 또는 갤러리에서 선택</string>
     <string name="rename_document_hint">나중에 쉽게 찾을 수 있는 이름을 지어주세요</string>
     <string name="page_count_format">%1$d페이지</string>
     <string name="page_count_badge">%1$d페이지</string>
@@ -104,4 +104,12 @@
     <string name="pdf_export_saved">PDF가 저장되었습니다.</string>
     <string name="pdf_protected_original">보호되었거나 서명되었거나 양식이 있는 PDF입니다. 원본 파일을 사용합니다.</string>
     <string name="pdf_ocr_partial">%1$s 페이지에 텍스트를 추가하지 못했습니다. 사용할 수 있는 텍스트를 내보내거나 다시 시도할 수 있습니다.</string>
+    <string name="add_pages">페이지 추가</string>
+    <string name="add_pages_short">추가</string>
+    <string name="pages_added_success">%1$d페이지를 추가했습니다.</string>
+    <string name="append_pages_failed">이 문서에 페이지를 추가할 수 없습니다.</string>
+    <string name="max_pages_reached">이 문서는 1000페이지 한도에 도달했습니다.</string>
+    <string name="long_scan_warning_title">장시간 스캔 안내</string>
+    <string name="long_scan_warning_body">이 문서는 %1$d페이지에 도달했습니다. 장시간 스캔과 대용량 파일은 기기 발열과 저장 공간 사용을 늘릴 수 있습니다(문서당 최대 %2$d페이지). 나누어 저장한 뒤 페이지 추가로 이어서 스캔할 수 있습니다.</string>
+    <string name="understood">확인</string>
 </resources>
